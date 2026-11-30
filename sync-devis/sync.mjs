@@ -239,7 +239,7 @@ function rapport(devis, entreprises, plan, seuils, extra) {
   const plan = diff(devis, existants);
   rapport(devis, entreprises, plan, seuils, { ignores, repris, payesGardes, continuite: existants.size ? continuite(devis, existants) : null });
 
-  const logQuestionnaires = (q) => log(`Questionnaires entreprises : ${q.recus} reçu(s) du Hub · ${q.rattaches} rattaché(s) à une fiche · ${q.nouvelles} nouvelle(s) réponse(s) à l’historique · ${q.fiches} bloc(s) de notes ${q.ecrit ? 'mis à jour' : 'à mettre à jour'} (+ ${q.clients || 0} fiche(s) client)${q.non_rattaches.length ? ` · ${q.non_rattaches.length} sans fiche : ${q.non_rattaches.slice(0, 10).join(', ')}` : ''}`);
+  const logQuestionnaires = (q) => log(`Questionnaires entreprises : ${q.recus} reçu(s) du Hub · ${q.rattaches} rattaché(s) à une fiche · ${q.nouvelles} nouvelle(s) réponse(s) à l’historique · ${q.fiches} bloc(s) de notes ${q.ecrit ? 'mis à jour' : 'à mettre à jour'} (+ ${q.clients || 0} fiche(s) client${q.colonnes === false ? ', cases Retours/Avis pas encore créées : sql/4_retours_avis.sql' : q.colonnes ? ', cases Retours/Avis' : ''})${q.non_rattaches.length ? ` · ${q.non_rattaches.length} sans fiche : ${q.non_rattaches.slice(0, 10).join(', ')}` : ''}`);
   if (questionnaires === null && SOURCE === 'hub') log('Questionnaires entreprises : non fournis par le Hub (pont plus ancien ou lecture en échec).');
   if (DRY) {
     if (store) {

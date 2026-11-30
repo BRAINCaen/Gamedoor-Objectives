@@ -4,7 +4,8 @@ import { generateKeyPairSync, verify } from 'node:crypto';
 import { transformHub, statutSynchro, fetchHub } from '../lib/hub.mjs';
 import { remplacerBloc, garderConnu, makeStore, enParallele } from '../lib/store.mjs';
 import { calcSeuils } from '../lib/score.mjs';
-import { blocQuestionnaire, remplacerBlocQuestionnaire, planQuestionnaires, planClientsQuestionnaires, idsDejaNotes, descriptionActivite } from '../lib/questionnaires.mjs';
+import { blocQuestionnaire, remplacerBlocQuestionnaire, planQuestionnaires, planClientsQuestionnaires, idsDejaNotes, descriptionActivite,
+  avisDuQuestionnaire, questionnairePourClient, memeJson, retirerBlocQuestionnaire } from '../lib/questionnaires.mjs';
 import { sallesDuTexte, fusionnerSalles, famillesDe } from '../lib/activites.mjs';
 import { normSociete } from '../lib/csv.mjs';
 import { grouperParEntreprise, STATUTS_FIGES, STATUT_CRM } from '../lib/transform.mjs';
@@ -205,7 +206,46 @@ verif([...entS.find((e) => e.societe === 'GAMMA').salles].join() === 'psy', 'seu
   const f = fauxSupabase({ prospects: [], activities: [], clients: cli.map((c) => ({ ...c })) });
   const r = await makeStore({ sb: f.sb }).questionnaires([Q1, Q2]);
   const maj = f.ops.find((o) => o[0] === 'update' && o[1] === 'clients');
-  verif(r.clients === 1 && maj && maj[2] === 'c9' && Object.keys(maj[3]).sort().join() === 'notes,satisfaction', 'écriture : fiche client mise à jour (notes + satisfaction seulement)');
+  verif(r.clients === 1 && maj && maj[2] === 'c9' && Object.keys(maj[3]).sort().join() === 'avis,questionnaire,satisfaction', 'écriture : fiche client mise à jour (cases Retours et Avis + satisfaction seulement, notes intactes)');
 }
+
+// --- Fiche client : cases « Retours du questionnaire » et « Avis du client » (colonnes, 30/11/2026) ---
+{
+  const av = avisDuQuestionnaire({ ...Q1, anecdote: '  Le  fou rire au buzzer ' });
+  verif(av === 'Ce qui les a le plus marqués : « Le quiz »\nAnecdote : « Le fou rire au buzzer »\nÀ améliorer : « Plus de place »\n— Camille Robert (RH), questionnaire du 24/11/2026'
+    && avisDuQuestionnaire({ ...Q1, marque: '', ameliorer: null, anecdote: '' }) === '', 'avis : leurs mots tels quels (espaces nettoyés), qui et quand ; rien écrit = case vide');
+  const qc = questionnairePourClient({ ...Q1, email: 'camille@acme.fr', entreprise: 'ACME', activites: [], salles: ['PSYCHIATRIC'] });
+  verif(!('email' in qc) && !('entreprise' in qc) && !('activites' in qc) && qc.salles[0] === 'PSYCHIATRIC' && qc.nps === 9 && qc.autorisations.photos.length === 2 && qc.avis_auto.startsWith('Ce qui les a'), 'colonne questionnaire : la réponse sans l’e-mail ni les champs vides, + avis proposé');
+  verif(memeJson({ b: 1, a: { d: [1, { y: 2, x: 1 }], c: null } }, { a: { c: null, d: [1, { x: 1, y: 2 }] }, b: 1 }) && !memeJson({ a: 1 }, { a: 2 }) && memeJson(null, undefined), 'comparaison jsonb insensible à l’ordre des clés');
+  const nb = 'Rappeler en janvier\n\n⟦Hub⟧\n— Hub : 2 devis\n⟦/Hub⟧\n\n' + blocQuestionnaire(Q1);
+  verif(retirerBlocQuestionnaire(nb) === 'Rappeler en janvier\n\n⟦Hub⟧\n— Hub : 2 devis\n⟦/Hub⟧' && retirerBlocQuestionnaire(blocQuestionnaire(Q1)) === '' && retirerBlocQuestionnaire('sans bloc\n') === 'sans bloc\n', 'bloc questionnaire retiré des notes du client, le reste intact');
+
+  const cli = [{ id: 'c9', societe: 'ACME NORMANDIE', notes: nb, satisfaction: null, questionnaire: null, avis: null }];
+  const p1 = planClientsQuestionnaires([Q1], cli, { colonnes: true });
+  verif(p1.length === 1 && memeJson(p1[0].maj.questionnaire, questionnairePourClient(Q1)) && p1[0].maj.avis === avisDuQuestionnaire(Q1) && p1[0].maj.notes === 'Rappeler en janvier\n\n⟦Hub⟧\n— Hub : 2 devis\n⟦/Hub⟧' && p1[0].maj.satisfaction === 5,
+    'colonnes : réponse dans la case Retours, avis prérempli, bloc retiré des notes, satisfaction vide remplie');
+  const apres = { ...cli[0], ...p1[0].maj, questionnaire: JSON.parse(JSON.stringify(stableInverse(p1[0].maj.questionnaire))) };
+  verif(planClientsQuestionnaires([Q1], [apres], { colonnes: true }).length === 0, 'synchro suivante : rien de réécrit, même si la base renvoie les clés dans un autre ordre');
+  verif(planClientsQuestionnaires([Q1], [{ ...apres, avis: 'Super équipe, merci ! (dit au téléphone)' }], { colonnes: true }).length === 0, 'avis tapé par l’équipe : jamais écrasé');
+  verif(planClientsQuestionnaires([Q1], [{ ...apres, avis: '' }], { colonnes: true }).length === 0, 'avis vidé exprès : reste vide pour cette réponse');
+  const pNouv = planClientsQuestionnaires([Q1, { ...Q2, marque: 'Le briefing' }], [apres], { colonnes: true });
+  verif(pNouv.length === 1 && pNouv[0].maj.avis.includes('« Le briefing »') && pNouv[0].maj.questionnaire.id === Q2.id && !('satisfaction' in pNouv[0].maj), 'nouvelle réponse : case Retours et avis proposé remplacés (avis jamais modifié par l’équipe), satisfaction déjà là');
+  const pGarde = planClientsQuestionnaires([Q1, Q2], [{ ...apres, avis: 'Texte de l’équipe' }], { colonnes: true });
+  verif(pGarde.length === 1 && !('avis' in pGarde[0].maj) && pGarde[0].maj.questionnaire.id === Q2.id, 'nouvelle réponse mais avis réécrit par l’équipe : avis gardé, case Retours à jour');
+  verif(planClientsQuestionnaires([Q1], [{ ...cli[0], notes: 'manuel' }])[0].maj.notes.includes('⟦Questionnaire⟧'), 'sans les colonnes : bloc dans les notes, comme avant');
+
+  // Supabase sans les colonnes (SQL pas encore passé) : repli sur le bloc de notes, pas d'erreur.
+  const fSans = fauxSupabase({ prospects: [], activities: [], clients: [{ id: 'c9', societe: 'ACME NORMANDIE', notes: 'manuel', satisfaction: 4 }] });
+  const fromOrig = fSans.sb.from;
+  fSans.sb.from = (t) => { const o = fromOrig(t); if (t !== 'clients') return o; const sel = o.select; return { ...o, select: (cols) => (/questionnaire/.test(cols || '') ? { range: async () => ({ data: null, error: { message: 'column clients.questionnaire does not exist' } }) } : sel(cols)) }; };
+  const rs = await makeStore({ sb: fSans.sb }).questionnaires([Q1]);
+  const majS = fSans.ops.find((o) => o[0] === 'update' && o[1] === 'clients');
+  verif(rs.colonnes === false && rs.clients === 1 && majS && Object.keys(majS[3]).join() === 'notes' && majS[3].notes.includes('⟦Questionnaire⟧'), 'base sans colonnes : repli signalé (colonnes = false), bloc de notes écrit');
+  const fAvec = fauxSupabase({ prospects: [], activities: [], clients: [{ id: 'c9', societe: 'ACME NORMANDIE', notes: 'manuel', satisfaction: 4, questionnaire: null, avis: null }] });
+  const ra = await makeStore({ sb: fAvec.sb }).questionnaires([Q1]);
+  const majA = fAvec.ops.find((o) => o[0] === 'update' && o[1] === 'clients');
+  verif(ra.colonnes === true && majA && Object.keys(majA[3]).sort().join() === 'avis,questionnaire' && majA[3].questionnaire.id === Q1.id, 'base avec colonnes : case Retours + avis écrits, notes du client intactes');
+}
+function stableInverse(v) { return Array.isArray(v) ? v.map(stableInverse) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().reverse().map((k) => [k, stableInverse(v[k])])) : v; }
 
 console.log(`\n${ok} vérifications réussies, ${ko} en échec`); process.exit(ko ? 1 : 0);

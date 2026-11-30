@@ -4,6 +4,8 @@
 //  · un bloc de note ⟦Questionnaire⟧…⟦/Questionnaire⟧ = sa DERNIÈRE réponse (remplacé, jamais empilé, notes manuelles intactes) :
 //    satisfaction, recommandation, envie de revenir, et surtout ce qu'on a le droit de publier et où (nom, logo, témoignage, photos) ;
 //  · une entrée d'historique « Questionnaire » par réponse, une seule fois (identifiant [q_…] dans le texte).
+// Fiche CLIENT (30/11/2026, demande de l'équipe : « une case pour les retours, une case avec l'avis, un critère de recherche ») :
+// colonnes dédiées questionnaire / avis / retours au lieu du bloc de notes, voir planClientsQuestionnaires().
 import { normSociete } from './csv.mjs';
 
 export const ACTION = 'questionnaire';
@@ -92,11 +94,53 @@ export function planQuestionnaires(questionnaires, { prospects = [], dejaNotes =
 }
 
 /**
- * Fiches CLIENTS (onglet Clients du CRM, filtres « A répondu », « OK photos »… du 23/11/2026) : le même bloc ⟦Questionnaire⟧ (dernière
- * réponse) dans leurs notes, et la satisfaction (étoiles) prise de la note globale /5 si elle est encore vide (jamais écrasée).
- * Rend [{ id, maj: { notes?, satisfaction? } }], seulement pour les fiches qui changent.
+ * « Avis du client » (30/11/2026, case de la fiche client) : ses mots, tels quels. Vide s'il n'a rien écrit.
+ * Ce qui les a le plus marqués, une anecdote, ce qu'on pourrait améliorer, puis qui l'a dit et quand.
  */
-export function planClientsQuestionnaires(questionnaires, clients = []) {
+export function avisDuQuestionnaire(q) {
+  const l = [];
+  const t = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  if (t(q.marque)) l.push(`Ce qui les a le plus marqués : « ${t(q.marque)} »`);
+  if (t(q.anecdote)) l.push(`Anecdote : « ${t(q.anecdote)} »`);
+  if (t(q.ameliorer)) l.push(`À améliorer : « ${t(q.ameliorer)} »`);
+  if (!l.length) return '';
+  const qui = [t(q.referent), t(q.fonction) ? `(${t(q.fonction)})` : ''].filter(Boolean).join(' ');
+  l.push(`— ${qui ? `${qui}, ` : ''}questionnaire du ${jourParis(q.recu_le) || '?'}`);
+  return l.join('\n');
+}
+
+const CHAMPS_CLIENT = ['id', 'recu_le', 'date_evenement', 'participants', 'referent', 'fonction', 'activites', 'salles', 'notes', 'nps', 'objectif',
+  'objectif_atteint', 'marque', 'ameliorer', 'anecdote', 'revenir', 'nouveautes', 'parler', 'autorisations', 'signature', 'preferences',
+  'compte_reseaux', 'commande_reference'];
+/** Colonne clients.questionnaire (jsonb) : la dernière réponse, sans l'e-mail, + le texte d'avis proposé (`avis_auto`). */
+export function questionnairePourClient(q) {
+  const o = {};
+  for (const k of CHAMPS_CLIENT) { const v = q[k]; if (v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length)) o[k] = v; }
+  o.avis_auto = avisDuQuestionnaire(q);
+  return o;
+}
+// Comparaison insensible à l'ordre des clés (Postgres range les clés d'un jsonb à sa façon) : sans ça, chaque synchro réécrirait tout.
+const stable = (v) => (Array.isArray(v) ? v.map(stable) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, stable(v[k])])) : v);
+export const memeJson = (a, b) => JSON.stringify(stable(a ?? null)) === JSON.stringify(stable(b ?? null));
+
+/** Retire le bloc ⟦Questionnaire⟧ (et la ligne vide qui le précédait) ; le reste des notes est intact. */
+export function retirerBlocQuestionnaire(notes) {
+  const n = String(notes || '');
+  if (!RE_BLOC.test(n)) return n;
+  return n.replace(/\n*⟦Questionnaire⟧[\s\S]*?⟦\/Questionnaire⟧\n?/, '\n').replace(/^\n+|\n+$/g, '');
+}
+
+/**
+ * Fiches CLIENTS, d'après la DERNIÈRE réponse de chaque entreprise. Rend [{ id, maj }], seulement pour les fiches qui changent.
+ * Avec les colonnes de la fiche (30/11/2026, `colonnes` = vrai : sql/4_retours_avis.sql) :
+ *  · `questionnaire` (jsonb, case « Retours du questionnaire ») = la réponse ; le bloc ⟦Questionnaire⟧ quitte les notes du client ;
+ *  · `avis` (case « Avis du client », modifiable par l'équipe) = ses mots, écrits seulement si la case est vide ou contient encore le
+ *    texte proposé par la synchro : ce que l'équipe y a tapé n'est jamais écrasé ;
+ *  · `retours` (notes de l'équipe) : jamais touché.
+ * Sans ces colonnes (avant le SQL) : le bloc ⟦Questionnaire⟧ dans les notes, comme depuis le 23/11/2026.
+ * Dans les deux cas, la satisfaction (étoiles) prend la note globale /5 si elle est encore vide (jamais écrasée).
+ */
+export function planClientsQuestionnaires(questionnaires, clients = [], { colonnes = false } = {}) {
   const parCle = new Map(clients.map((c) => [normSociete(c.societe), c]));
   const derniere = new Map();
   for (const q of [...(questionnaires || [])].filter((x) => x && x.id).sort((a, b) => String(a.recu_le).localeCompare(String(b.recu_le)))) {
@@ -105,8 +149,19 @@ export function planClientsQuestionnaires(questionnaires, clients = []) {
   const plan = [];
   for (const { c, q } of derniere.values()) {
     const maj = {};
-    const notes = remplacerBlocQuestionnaire(c.notes, blocQuestionnaire(q));
-    if (notes !== (c.notes || '')) maj.notes = notes;
+    if (colonnes) {
+      const qc = questionnairePourClient(q);
+      if (!memeJson(c.questionnaire, qc)) maj.questionnaire = qc;
+      const ancienAuto = (c.questionnaire && c.questionnaire.avis_auto) || '';
+      const nouvelle = !c.questionnaire || c.questionnaire.id !== qc.id; // une case vidée exprès reste vide jusqu'à la réponse suivante
+      const avis = String(c.avis || '');
+      if (qc.avis_auto && avis !== qc.avis_auto && ((ancienAuto && avis === ancienAuto) || (!avis.trim() && nouvelle))) maj.avis = qc.avis_auto;
+      const notes = retirerBlocQuestionnaire(c.notes);
+      if (notes !== String(c.notes || '')) maj.notes = notes || null;
+    } else {
+      const notes = remplacerBlocQuestionnaire(c.notes, blocQuestionnaire(q));
+      if (notes !== (c.notes || '')) maj.notes = notes;
+    }
     const g = q.notes ? Number(q.notes.globale) : NaN;
     if (!c.satisfaction && Number.isInteger(g) && g >= 1 && g <= 5) maj.satisfaction = g;
     if (Object.keys(maj).length) plan.push({ id: c.id, maj });

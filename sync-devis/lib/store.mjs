@@ -267,8 +267,14 @@ export function makeStore({ source = 'hub', sb: sbFourni = null, parallele = 8 }
 
   async function questionnaires(liste, { ecrire = true } = {}) {
     const prospects = await fetchAll('prospects', 'id,societe,notes');
-    const clients = await fetchAll('clients', 'id,societe,notes,satisfaction');
-    const planCli = planClientsQuestionnaires(liste, clients);
+    // Colonnes questionnaire / avis de la fiche client (sql/4_retours_avis.sql, 30/11/2026) : sans elles, le bloc de notes comme avant.
+    let clients, colonnes = true;
+    try { clients = await fetchAll('clients', 'id,societe,notes,satisfaction,questionnaire,avis'); }
+    catch (e) {
+      if (!/questionnaire|avis|does not exist|column/i.test(String(e && e.message))) throw e;
+      colonnes = false; clients = await fetchAll('clients', 'id,societe,notes,satisfaction');
+    }
+    const planCli = planClientsQuestionnaires(liste, clients, { colonnes });
     const deja = [];
     for (let from = 0; ; from += 1000) {
       const { data, error } = await sb.from('activities').select('description').eq('action_type', ACTION_QUESTIONNAIRE).range(from, from + 999);
@@ -276,7 +282,7 @@ export function makeStore({ source = 'hub', sb: sbFourni = null, parallele = 8 }
       deja.push(...(data || [])); if (!data || data.length < 1000) break;
     }
     const plan = planQuestionnaires(liste, { prospects, dejaNotes: idsDejaNotes(deja) });
-    const res = { recus: (liste || []).length, rattaches: plan.rattaches, non_rattaches: plan.non_rattaches, nouvelles: plan.activites.length, fiches: plan.notes.length, clients: planCli.length, ecrit: false };
+    const res = { recus: (liste || []).length, rattaches: plan.rattaches, non_rattaches: plan.non_rattaches, nouvelles: plan.activites.length, fiches: plan.notes.length, clients: planCli.length, colonnes, ecrit: false };
     if (!ecrire) return res;
     await enParallele(plan.notes, parallele, async (x) => {
       const { error } = await sb.from('prospects').update({ notes: x.notes }).eq('id', x.id);

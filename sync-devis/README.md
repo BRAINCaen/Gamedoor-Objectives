@@ -38,6 +38,13 @@ quand elles manquent (rien d'effacé ni de renommé : « IN PRISON » saisi à l
 Quiz / Escape game / salle précise de l'onglet Clients du CRM. Le bloc ⟦Questionnaire⟧ va aussi dans les notes de la fiche client, et une
 satisfaction vide y prend la note globale /5 (jamais écrasée). Le dry-run affiche les salles par entreprise et ce qui serait complété.
 
+**Retours et avis sur la fiche client (depuis le 30/11/2026)** : avec les colonnes de `sql/4_retours_avis.sql`, la dernière réponse
+va dans `clients.questionnaire` (jsonb, case « Retours du questionnaire » du CRM) et ses mots dans `clients.avis` (case « Avis du
+client »), écrits seulement si la case est vide ou contient encore le texte proposé par la synchro : ce que l'équipe y tape n'est
+jamais écrasé, et une case vidée exprès reste vide jusqu'à la réponse suivante. `clients.retours` est la case de l'équipe, jamais
+touchée. Le bloc ⟦Questionnaire⟧ quitte alors les notes du CLIENT (il reste dans celles du prospect). Sans ces colonnes, la synchro
+garde le bloc de notes et le rapport le signale.
+
 Tests hors ligne : `node tests/test-hub.mjs` (lancés aussi par le workflow avant chaque synchro).
 
 ## Comment ça marche
