@@ -96,8 +96,9 @@ export function selectionner(lignes, { score_min, max_signaux, max_presse = Infi
   let presse = 0;
   for (const l of tries) {
     if (l.score < score_min) { sous_score.push(l); continue; }
-    // Presse : le même fait repris par plusieurs médias (même entreprise, même catégorie) ne donne qu'un signal.
-    const fait = l.source === 'presse' && l.societe ? `${normSociete(l.societe)}|${l.type}` : null;
+    // Presse et recherche web : le même fait repris par plusieurs médias, ou trouvé par les deux (même entreprise, même
+    // catégorie), ne donne qu'un signal (le mieux noté).
+    const fait = (l.source === 'presse' || l.source === 'opportunites_web') && l.societe ? `${normSociete(l.societe)}|${l.type}` : null;
     if (fait && faits.has(fait)) { meme_fait.push(l); continue; }
     if (l.source === 'presse' && presse >= max_presse) { au_dela.push(l); continue; }
     if (gardes.length >= max_signaux) { au_dela.push(l); continue; }

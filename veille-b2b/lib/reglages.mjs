@@ -20,8 +20,8 @@ export const DEFAUTS_VEILLE = {
   // ALLUMÉE le 14/12/2026 à la demande d'Allan (« je veux tout activer et j'assume »). Un admin peut l'éteindre dans le CRM
   // (Assistant › Veille B2B › ⚙️ Réglages du robot).
   // france_travail = API officielle, qui demande un compte et des clés (FT_CLIENT_ID / FT_CLIENT_SECRET) : Allan n'en veut
-  // pas (14/12/2026). Les recrutements passent par recrutements_web (recherche web de Claude, pages publiques, sans clé).
-  sources: { bodacc: true, boamp: true, france_travail: false, recrutements_web: true, presse: true },
+  // pas (14/12/2026). Les recrutements passent par opportunites_web (recherche web de Claude, pages publiques, sans clé).
+  sources: { bodacc: true, boamp: true, france_travail: false, opportunites_web: true, presse: true },
   score_min: 20,                       // un signal sous ce score n'est pas écrit
   max_signaux: 60,                      // au plus N signaux écrits par passage (les meilleurs scores)
   exclure_opposition_prospection: true, // entreprises opposées à la prospection (Annuaire des entreprises) : écartées
@@ -57,19 +57,35 @@ export const DEFAUTS_VEILLE = {
     secteurs_exclus: ['78'],            // 78 = activités liées à l'emploi (intérim)
     noms_exclus: NOMS_INTERIM,
   },
-  // Recrutements repérés par la recherche web de Claude (offres publiques France Travail / Indeed / HelloWork, LinkedIn
-  // public, pages carrières, presse) : même technique que le radar et que la routine « Prospection B2B » de Synergia.
-  // Payant : il faut le secret ANTHROPIC_API_KEY ; un passage est estimé à 1,81 € au plus (10 recherches).
-  recrutements_web: {
+  // Opportunités repérées par la recherche web de Claude : TOUT ce qui se passe à Caen et dans l'agglomération (puis dans
+  // le Calvados) et qui permet de proposer nos activités — recrutements, ouvertures, déménagements, nominations, rachats,
+  // anniversaires et trophées, QVCT, congrès, écoles, partenaires possibles, concurrents qui ferment, séminaires annoncés,
+  // marchés publics, CSE, associations, salons et clubs d'affaires ; avec une idée d'offre sur mesure pour chacun.
+  // Même technique que le radar et que la routine « Prospection B2B » de Synergia (demande d'Allan du 14/12/2026 :
+  // démarcher avant qu'on nous demande un devis, là où les autres ne regardent pas).
+  // Payant : il faut le secret ANTHROPIC_API_KEY ; un passage est estimé à 3,66 € au plus (25 recherches).
+  opportunites_web: {
     frequence: 'lundi',                 // lundi | lundi_jeudi | chaque_matin (lundi à vendredi)
-    plafond_mensuel_eur: 10,            // 0 = coupée ; chaque lundi : 4 ou 5 passages, 9,05 € au plus
-    max_recherches: 10,                 // web_search max_uses par passage
-    jours: 30,                          // recrutements publiés depuis N jours
-    min_postes: 5,                      // nombre de postes écrit dans la source : en dessous, écarté (sans nombre : gardé)
+    plafond_mensuel_eur: 20,            // 0 = coupée ; chaque lundi : 4 ou 5 passages, 18,30 € au plus
+    max_recherches: 25,                 // web_search max_uses par passage
+    max_opportunites: 40,               // au plus N éléments demandés à Claude par passage
+    jours: 30,                          // publiées depuis N jours (sauf une date annoncée encore à venir)
+    min_postes: 5,                      // recrutement : nombre de postes écrit dans la source ; en dessous, écarté (sans nombre : gardé)
     effort: 'medium',                   // low | medium | high
     taux_usd_eur: 0.95,                 // conversion du coût (facturé en dollars)
     consignes: '',                      // consignes en plus (secteurs, entreprises à viser…)
-    noms_exclus: NOMS_INTERIM,
+    idees: true,                        // une idée d'offre sur mesure par opportunité (suggestion de Claude, affichée comme telle)
+    // Caen la Mer d'abord (dans cet ordre), puis le reste du Calvados.
+    zone: ['Caen', 'Mondeville', 'Hérouville-Saint-Clair', 'Colombelles', 'Ifs', 'Bretteville-sur-Odon', 'Fleury-sur-Orne',
+      'Giberville', 'Cormelles-le-Royal', 'Carpiquet', 'Verson', 'Louvigny', 'Saint-Contest', 'Épron', 'Blainville-sur-Orne',
+      'Ouistreham', 'Douvres-la-Délivrande', 'Thue et Mue', 'Rots', 'Saint-Germain-la-Blanche-Herbe', 'Biéville-Beuville',
+      'Cambes-en-Plaine', 'Bénouville', 'Colleville-Montgomery', 'Hermanville-sur-Mer', 'Lion-sur-Mer', 'Saint-André-sur-Orne',
+      'Mouen', 'Cuverville', 'Démouville', 'Sannerville'],
+    // Catégories cherchées (lib/sources/opportunites-web.mjs, CATEGORIES) : false = coupée.
+    categories: { recrutement: true, ouverture: true, demenagement: true, nomination: true, changement: true, celebration: true,
+      qvct: true, congres: true, ecole: true, partenaire: true, concurrence: true, seminaire: true, marche_public: true, cse: true,
+      association: true, agenda: true },
+    noms_exclus: NOMS_INTERIM,          // recrutement : agences d'intérim et cabinets écartés
   },
   presse: {
     jours: 14,

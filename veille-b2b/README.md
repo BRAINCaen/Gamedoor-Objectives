@@ -31,7 +31,7 @@ node veille.mjs --dry-run --detail     # essai complet, chaque signal affiché e
 node veille.mjs --dry-run --sources=bodacc,presse
 node radar.mjs --dry-run --detail
 node radar.mjs --dry-run --avec-ia     # essai AVEC la recherche IA (payante, mêmes conditions ; non comptée dans le plafond)
-node veille.mjs --dry-run --avec-ia --recrutements-maintenant --sources=recrutements_web   # idem pour les recrutements
+node veille.mjs --dry-run --avec-ia --opportunites-maintenant --sources=opportunites_web   # idem pour les opportunités
 ```
 
 Sans les secrets Supabase, rien n'est jamais écrit. Les journaux Actions d'un dépôt public sont lisibles par tous :
@@ -53,7 +53,7 @@ en CI, les robots n'affichent que des **nombres** ; `--detail` (noms, textes, ex
 | Annuaire des entreprises (`recherche-entreprises.api.gouv.fr`) | veille | fiche par SIREN, ou par nom EXACT (un seul résultat) | enrichit seulement : effectif INSEE, NAF, siège, dirigeants ; écarte fermées et oppositions |
 | BOAMP (`boamp-datadila.opendatasoft.com`) | veille | avis de marché ouverts (14 jours, Normandie) dont l'objet parle de séminaire, arbre de Noël, sortie du personnel… | marché public, à traiter par la plateforme de l'acheteur avant la date limite |
 | BOAMP, résultats (`nature = ATTRIBUTION`) | radar | 24 mois, Normandie | l'acheteur = la société, le titulaire = le lieu |
-| Recrutements par la recherche web de Claude (`recrutements_web`) | veille | chaque lundi par défaut, 30 jours : offres publiques (France Travail, Indeed, HelloWork, Welcome to the Jungle, LinkedIn Jobs), publications LinkedIn publiques, pages carrières, presse ; plafond 10 €/mois | un employeur qui recrute au moins 5 personnes (nombre écrit dans la source) ou annonce un plan de recrutement = « recrute » (intérim et cabinets écartés) |
+| Opportunités par la recherche web de Claude (`opportunites_web`) | veille | chaque lundi par défaut, 30 jours (et événements à venir), Caen la Mer puis le Calvados : presse, LinkedIn public, sites d'entreprises, offres d'emploi publiques, collectivités et marchés, agendas CCI et clubs d'affaires, pages de CSE et d'associations ; plafond 20 €/mois | 16 catégories (voir plus bas) : recrutement (au moins 5 postes écrits, intérim écarté), ouverture, déménagement, nomination, fusion ou rachat, anniversaire ou trophée, QVCT et marque employeur, congrès, école, partenaire possible, concurrent qui ferme, séminaire annoncé, marché public, CSE, association, salon ou club d'affaires ; avec une idée d'offre sur mesure |
 | France Travail, API officielle (éteinte : demande un compte) | veille | offres créées sur 14 jours (une requête par jour) | un employeur avec au moins 5 offres = « recrute » (intérim et anonymes écartés) |
 | Presse (Google Actualités en RSS) | les deux | veille : 14 jours, 9 requêtes ; radar : 24 mois, termes × lieux + chaque concurrent | veille : ouverture, recrutement, nomination, événement ; radar : une entreprise nommée + une activité d'équipe |
 | Nos devis perdus (table `devis`) | radar | entreprises, statut `expired` ou `cancelled`, événement prévu sur 24 mois (et 12 mois à venir) | « demande chez nous, non conclue » ; écarté si l'entreprise est venue depuis |
@@ -74,16 +74,17 @@ en CI, les robots n'affichent que des **nombres** ; `--detail` (noms, textes, ex
   (précision « mois », signalé dans `donnees.date_evenement_estimee`).
 - **BOAMP** : peu de marchés en Normandie (aucun avis ouvert sur 14 jours, une attribution pertinente sur 24 mois lors de l'essai).
 - **France Travail** : l'API officielle demande un compte développeur et des clés ; Allan n'en veut pas (14/12/2026). Les
-  recrutements passent par la recherche web de Claude (`recrutements_web`), comme la routine « Prospection B2B » de la
+  recrutements passent par la recherche web de Claude (`opportunites_web`), comme la routine « Prospection B2B » de la
   page Rapports de Synergia. Le code de l'API reste (jamais essayé avec de vrais secrets ; fixture SIMULÉE).
-- **Recrutements par le web** : les sites d'offres (Indeed, HelloWork…) et LinkedIn refusent souvent la relecture par le
+- **Opportunités par le web** : les sites d'offres (Indeed, HelloWork…) et LinkedIn refusent souvent la relecture par le
   robot ; le signal est alors gardé avec `donnees.extrait_verifie = false` et le texte « ouvrir le lien pour confirmer
   avant d'appeler ». Le nombre de postes n'est écrit que s'il figure dans la source (jamais additionné).
 
 ## Le signal (crm_signaux)
 
-`cle` stable (`bodacc:<id>`, `boamp:<idweb>`, `recrutements_web:<NOM>:<AAAA-MM>`, `france_travail:<NOM>:<AAAA-MM>`,
-`presse:<empreinte>`) — un employeur ne donne qu'un signal « recrute » par mois et par source —, `titre`, `resume`,
+`cle` stable (`bodacc:<id>`, `boamp:<idweb>`, `opportunites_web:<catégorie>:<NOM>:<AAAA-MM ou date annoncée>`,
+`france_travail:<NOM>:<AAAA-MM>`, `presse:<empreinte>`) — une entreprise ne donne qu'un signal par catégorie, par mois
+et par source ; le même fait vu par la presse et par le web n'en donne qu'un —, `titre`, `resume`,
 `pourquoi_eux`, `pourquoi_maintenant`, `comment`, `accroche` (2 à 4 phrases, vouvoiement, cite le fait, propose un
 échange, ni prix ni conditions), `score` 0..100 (détail dans `donnees.score_detail`), `rapprochement` (`client`,
 `prospect` ou `nouveau`, par SIREN puis par nom normalisé comme le CRM), `date_fait`, `url`, `donnees`.
@@ -100,12 +101,12 @@ type ou inconnu est ignoré et signalé dans le journal (`rapport.avertissements
 {
   "actif": true,
   "departements": ["14"],
-  "sources": { "bodacc": true, "boamp": true, "france_travail": false, "recrutements_web": true, "presse": true },
+  "sources": { "bodacc": true, "boamp": true, "france_travail": false, "opportunites_web": true, "presse": true },
   "score_min": 20,
   "max_signaux": 60,
   "exclure_opposition_prospection": true,
   "presentation": "Chez GAMEDOOR·41, à Mondeville, nous accueillons les équipes des entreprises du Calvados pour des escape games, des quiz et des team buildings.",
-  "accroches": { "creation": "…", "reprise": "…", "demenagement": "…", "nomination": "…", "recrutement": "…", "recrutement_web": "…", "marche_public": "…", "presse": "…" },
+  "accroches": { "creation": "…", "reprise": "…", "demenagement": "…", "nomination": "…", "recrutement": "…", "opportunite": "…", "web_ouverture": "…", "marche_public": "…", "presse": "…" },
   "bodacc": {
     "jours": 7,
     "types": ["creation", "reprise", "demenagement", "nomination"],
@@ -117,8 +118,9 @@ type ou inconnu est ignoré et signalé dans le journal (`rapport.avertissements
   },
   "boamp": { "jours": 14, "departements": ["14", "50", "61", "27", "76"], "mots_cles": ["…"], "mots_exclus": ["…"] },
   "france_travail": { "jours": 14, "min_offres": 5, "secteurs_exclus": ["78"], "noms_exclus": ["ADECCO", "…"] },
-  "recrutements_web": { "frequence": "lundi", "plafond_mensuel_eur": 10, "max_recherches": 10, "jours": 30, "min_postes": 5,
-    "effort": "medium", "taux_usd_eur": 0.95, "consignes": "", "noms_exclus": ["ADECCO", "…"] },
+  "opportunites_web": { "frequence": "lundi", "plafond_mensuel_eur": 20, "max_recherches": 25, "max_opportunites": 40, "jours": 30,
+    "min_postes": 5, "effort": "medium", "taux_usd_eur": 0.95, "consignes": "", "idees": true,
+    "zone": ["Caen", "Mondeville", "…"], "categories": { "recrutement": true, "cse": true, "…": true }, "noms_exclus": ["ADECCO", "…"] },
   "presse": { "jours": 14, "max_articles": 10, "requetes": ["Caen entreprise inauguration", "…"], "mots_exclus": ["…"], "lieux": ["Calvados", "Caen", "…"] }
 }
 ```
@@ -127,12 +129,14 @@ type ou inconnu est ignoré et signalé dans le journal (`rapport.avertissements
 - `effectif_min` / `effectif_min_nomination` : tranche INSEE minimale (`01` = 1 ou 2 salariés, `11` = 10 à 19, `21` = 50 à 99…)
   pour un déménagement / un changement de dirigeants.
 - `accroches` : remplace le modèle d'un type. Variables : `{societe}`, `{ville}`, `{a_ville}` (« à Caen »), `{date}`,
-  `{presentation}` ; `{verbe}` (déménagement) ; `{offres}`, `{depuis}` (recrutement) ; `{postes_txt}` (« : 12 postes à
-  pourvoir », recrutement_web) ; `{objet}`, `{limite}` (marché public) ;
+  `{presentation}` ; `{verbe}` (déménagement) ; `{offres}`, `{depuis}` (recrutement) ; `{objet}`, `{limite}` (marché public) ;
+  `{fait}` (« recrute 12 préparateurs à Caen ») et `{angle}` (angle de la catégorie) pour les opportunités du web :
+  `opportunite` pour toutes, ou `web_<catégorie>` (ex. `web_ouverture`) pour une seule ;
   `{media}`, `{titre}`, `{angle}` (presse). Une phrase dont une variable est inconnue disparaît.
 - `plafond_ia_jour`, `radar_avance_jours`, `synchro_hub_heures` : lus par le CRM seulement (même clé `veille`), ignorés par le robot.
-- `recrutements_web.frequence` : `lundi` (défaut), `lundi_jeudi` ou `chaque_matin` (lundi à vendredi) ; une valeur
-  inconnue vaut `lundi`. `plafond_mensuel_eur` à 0 coupe la recherche. Voir « Recherche web par Claude » plus bas.
+- `opportunites_web.frequence` : `lundi` (défaut), `lundi_jeudi` ou `chaque_matin` (lundi à vendredi) ; une valeur
+  inconnue vaut `lundi`. `plafond_mensuel_eur` à 0 coupe la recherche ; `categories.<nom>: false` coupe une catégorie ;
+  `zone` : communes cherchées d'abord ; `idees: false` coupe les idées d'offre. Voir « Recherche web par Claude » plus bas.
 - `presse.lieux` : le titre doit nommer un de ces lieux (sauf fiche du CRM citée).
 - `max_signaux` / `presse.max_articles` : au plus N signaux écrits par passage (les meilleurs scores). Un même fait repris
   par plusieurs médias (même entreprise, même catégorie) ne donne qu'un signal.
@@ -189,22 +193,35 @@ Plafond retenu : **25 €/mois** (allumée le 14/12/2026 à la demande d'Allan).
 l'on se situe. Les réglages (marche/arrêt, plafond, nombre de recherches, consignes) se changent dans le CRM :
 Assistant › Radar team building › ⚙️ Réglages du robot.
 
-### Recrutements de la veille (`recrutements_web`, ajoutée le 14/12/2026)
+### Opportunités de la veille (`opportunites_web`, 14/12/2026)
 
-Même module (boucle `rechercherJson` de `lib/radar/ia.mjs`, mêmes contrôles sur la page), consignes et schéma propres
-(`lib/sources/recrutements-web.mjs` : employeur, ville, postes ÉCRITS dans la source sinon 0, métiers, contexte, URL,
-extrait mot pour mot, date, type de source), effort `medium`, **10 recherches** par passage. Elle ne tourne que si : secret
-`ANTHROPIC_API_KEY`, source allumée, **c'est son jour** (`frequence`, ou bouton `recrutements = 1` / `--recrutements-maintenant`),
-et coût du mois (`rapport.sources.recrutements_web.cout_eur` des passages de la veille) + 1,81 € ≤ `plafond_mensuel_eur`.
+Demande d'Allan : chercher TOUT ce qui se passe à Caen et dans l'agglomération et qui permet de proposer nos activités,
+pour démarcher avant qu'on nous demande un devis, là où les autres ne regardent pas. Même module que le radar (boucle
+`rechercherJson` de `lib/radar/ia.mjs`, mêmes contrôles sur la page), consignes et schéma propres
+(`lib/sources/opportunites-web.mjs` : entreprise, catégorie, fait, ville, postes ÉCRITS sinon 0, date annoncée, URL,
+extrait mot pour mot, date de publication, type de source, idée d'offre), effort `medium`, **25 recherches** par passage.
+
+Catégories (reprises de la routine « Prospection B2B » de Synergia, plus des pistes que les autres ne regardent pas) :
+`recrutement`, `ouverture`, `demenagement`, `nomination`, `changement` (fusion, rachat), `celebration` (anniversaire,
+trophée, levée de fonds), `qvct` (marque employeur, QVCT, RSE), `congres` (participants à occuper le soir), `ecole`
+(intégration de promotion, BDE), `partenaire` (hôtel, lieu de séminaire, agence : partenariat), `concurrence` (un
+concurrent qui ferme : relancer ses clients, pas d'appel), `seminaire`, `marche_public`, `cse`, `association`, `agenda`
+(salon, club d'affaires, club des partenaires d'un club sportif). Pas d'accroche d'appel pour `marche_public` (réponse par
+la plateforme), `agenda` (on y va) et `concurrence` ; l'opposition au démarchage ne les écarte pas.
+
+Elle ne tourne que si : secret `ANTHROPIC_API_KEY`, source allumée, au moins une catégorie, **c'est son jour**
+(`frequence`, ou bouton `opportunites = 1` / `--opportunites-maintenant`), et coût du mois
+(`rapport.sources.opportunites_web.cout_eur` des passages de la veille) + 3,66 € ≤ `plafond_mensuel_eur`.
 Plafond **séparé** de celui du radar.
 
-| Fréquence | Passages par mois | Au plus (estimation prudente, 1,81 €) |
+| Fréquence | Passages par mois | Au plus (estimation prudente, 3,66 €) |
 |---|---|---|
-| chaque lundi (défaut) | 4 ou 5 | 9,05 € (plafond 10 €) |
-| lundi et jeudi | 8 à 10 | 18,10 € (monter le plafond à 20 €) |
-| chaque matin | 21 à 23 | 41,63 € (monter le plafond à 45 €) |
+| chaque lundi (défaut) | 4 ou 5 | 18,30 € (plafond 20 €) |
+| lundi et jeudi | 8 à 10 | 36,60 € (monter le plafond à 40 €) |
+| chaque matin | 21 à 23 | 84,18 € (monter le plafond à 85 €) |
 
-Les employeurs déjà signalés ce mois-ci sont donnés à Claude pour qu'il ne les renvoie pas. Réglages dans le CRM :
+Les faits déjà signalés ce mois-ci (toutes sources, « entreprise — type ») sont donnés à Claude pour qu'il ne les renvoie
+pas. L'idée d'offre est une suggestion de Claude, affichée comme telle dans « Comment l'aborder ». Réglages dans le CRM :
 Assistant › Veille B2B › ⚙️ Réglages du robot.
 
 ## Journal (crm_veille_runs.rapport)
@@ -214,7 +231,7 @@ Forme (valeurs d'exemple) :
 ```json
 { "robot": "veille", "date": "2026-12-14", "dry_run": false,
   "sources": { "bodacc": { "statut": "ok", "lus": 227, "retenus": 13, "gardes": 13, "deja_connus": 0, "ecrits": 13, "ecartes": { "opposée à la prospection commerciale": 116 }, "secondes": 36 },
-               "recrutements_web": { "statut": "pas aujourd'hui (prochain passage : lundi)" },
+               "opportunites_web": { "statut": "pas aujourd'hui (prochain passage : lundi)" },
                "france_travail": { "statut": "désactivée (réglage)" } },
   "signaux": { "prepares": 18, "gardes": 17, "sous_le_score_min": 0, "au_dela_du_maximum": 0, "meme_fait_dans_un_autre_media": 1, "nouveaux": 17, "ecrits": 17 },
   "crm": { "prospects": 0, "clients": 0 }, "annuaire": { "appels": 150, "erreurs": 0 }, "avertissements": [] }

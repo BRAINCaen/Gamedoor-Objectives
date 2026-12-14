@@ -1,0 +1,206 @@
+// Opportunités par la recherche web de Claude (source opportunites_web de la veille) : tests HORS LIGNE, client Claude
+// et pages SIMULÉS (aucun appel réseau, rien de facturé). Les entreprises des exemples sont fictives.
+//   node tests/test-opportunites.mjs
+import { DEFAUTS_VEILLE, NOMS_INTERIM, CONCURRENTS, fusionnerReglages } from '../lib/reglages.mjs';
+import { CATEGORIES, consignesOpportunites, decisionOpportunites, estimationOpportunitesEur, verifierOpportunites, supportWeb,
+  SCHEMA_OPPORTUNITES, FREQUENCES, jourSemaine, categoriesActives, saison } from '../lib/sources/opportunites-web.mjs';
+import { parametres, rechercherJson } from '../lib/radar/ia.mjs';
+import { completerFait, preparerSignal, selectionner } from '../lib/pipeline.mjs';
+import { construireIndex } from '../lib/rapprochement.mjs';
+import { creerStore } from '../lib/store.mjs';
+import { normSociete } from '../lib/util.mjs';
+
+let ok = 0, ko = 0;
+const verif = (c, t) => { if (c) { ok++; console.log('✓', t); } else { ko++; console.log('✗', t); } };
+const AUJ = '2026-12-14';                      // un lundi
+const R = fusionnerReglages(DEFAUTS_VEILLE, null).reglages;
+const OW = R.opportunites_web;
+const TOUTES = Object.keys(CATEGORIES);
+
+// ------------------------------------------------------------------ réglages et budget
+{
+  verif(R.sources.opportunites_web === true && R.sources.france_travail === false && !('recrutements_web' in R.sources), 'réglages : opportunités par le web allumées, API France Travail éteinte (pas de compte)');
+  verif(OW.frequence === 'lundi' && OW.plafond_mensuel_eur === 20 && OW.max_recherches === 25 && OW.min_postes === 5 && OW.jours === 30 && OW.idees === true,
+    'réglages : chaque lundi, 20 €/mois, 25 recherches, 5 postes, 30 jours, idées d\'offre');
+  verif(TOUTES.length === 16 && TOUTES.every((c) => OW.categories[c] === true) && categoriesActives(OW).length === 16, `réglages : les ${TOUTES.length} catégories allumées`);
+  verif(['qvct', 'congres', 'ecole', 'partenaire', 'concurrence'].every((c) => TOUTES.includes(c)), 'catégories : pistes que les autres ne regardent pas (QVCT, congrès, écoles, partenaires, concurrent qui ferme)');
+  verif(OW.zone[0] === 'Caen' && OW.zone[1] === 'Mondeville' && OW.zone.includes('Hérouville-Saint-Clair') && OW.zone.length >= 30, 'réglages : zone = Caen la Mer, Caen et Mondeville d\'abord');
+  verif(OW.noms_exclus.join() === NOMS_INTERIM.join(), 'réglages : mêmes agences d\'intérim écartées que France Travail');
+  const est = estimationOpportunitesEur(OW);
+  verif(est === 3.66, `budget : un passage estimé à 3,66 € au plus (${est})`);
+  verif(5 * est <= OW.plafond_mensuel_eur, 'budget : un mois à 5 lundis tient sous le plafond de 20 €');
+  const f = fusionnerReglages(DEFAUTS_VEILLE, { opportunites_web: { frequence: 'lundi_jeudi', categories: { cse: false }, zone: ['Caen', 'Ifs'] } });
+  const fo = f.reglages.opportunites_web;
+  verif(fo.frequence === 'lundi_jeudi' && fo.max_recherches === 25 && fo.categories.cse === false && fo.categories.agenda === true && fo.zone.join() === 'Caen,Ifs' && !f.avertissements.length,
+    'réglages : le CRM peut ne changer qu\'un champ, couper une catégorie, changer la zone');
+  verif(jourSemaine('2026-12-14') === 1 && jourSemaine('2026-12-17') === 4 && FREQUENCES.chaque_matin.length === 5, 'calendrier : 14/12/2026 = lundi, 17/12 = jeudi');
+  verif(/novembre-janvier/.test(saison(AUJ)) && /septembre-octobre/.test(saison('2026-09-10')) && /février-mai/.test(saison('2027-03-01')), 'saison commerciale du calendrier Prospection B2B');
+}
+
+// ------------------------------------------------------------------ décision de lancer (payant)
+{
+  const base = { cle: true, aujourdhui: AUJ, base: true, dejaDepense: 0 };
+  verif(/ANTHROPIC_API_KEY/.test(decisionOpportunites(OW, { ...base, cle: false }).statut), 'décision : sans clé, « non configurée »');
+  verif(!decisionOpportunites({ ...OW, plafond_mensuel_eur: 0 }, base).lancer, 'décision : plafond à 0 € = coupée');
+  const aucune = Object.fromEntries(TOUTES.map((c) => [c, false]));
+  verif(/aucune catégorie/.test(decisionOpportunites({ ...OW, categories: aucune }, base).statut), 'décision : aucune catégorie allumée = coupée');
+  const mardi = decisionOpportunites(OW, { ...base, aujourdhui: '2026-12-15' });
+  verif(!mardi.lancer && /pas aujourd'hui \(prochain passage : lundi\)/.test(mardi.statut), `décision : pas le mardi quand c'est « chaque lundi » (${mardi.statut})`);
+  verif(decisionOpportunites(OW, { ...base, aujourdhui: '2026-12-15', forcer: true }).lancer, 'décision : lancement forcé (bouton GitHub) un autre jour');
+  verif(decisionOpportunites({ ...OW, frequence: 'lundi_jeudi' }, { ...base, aujourdhui: '2026-12-17' }).lancer, 'décision : lundi et jeudi -> le jeudi aussi');
+  verif(!decisionOpportunites(OW, { ...base, essai: true }).lancer && decisionOpportunites(OW, { ...base, essai: true, avecIa: true }).lancer, 'décision : un essai ne paie rien sauf --avec-ia');
+  verif(!decisionOpportunites(OW, { ...base, base: false, dejaDepense: null }).lancer, 'décision : sans la base, pas de lancement (coût du mois invérifiable)');
+  verif(decisionOpportunites(OW, { ...base, dejaDepense: 16.34 }).lancer, 'décision : 16,34 € déjà dépensés + 3,66 € = 20 € -> lancée');
+  const plein = decisionOpportunites(OW, { ...base, dejaDepense: 16.35 });
+  verif(!plein.lancer && /plafond mensuel \(20 €\)/.test(plein.statut), 'décision : plafond atteint -> non lancée');
+}
+
+// ------------------------------------------------------------------ consignes et requête
+{
+  const owCse = { ...OW, categories: { ...OW.categories, cse: false }, consignes: 'Viser la logistique.' };
+  const { systeme, demande } = consignesOpportunites({ aujourdhui: AUJ, ow: owCse, exclus: OW.noms_exclus, dejaSignales: ['Entreprise Déjà Vue — recrutement'] });
+  verif(/mot pour mot/.test(systeme) && /GAMEDOOR·41/.test(systeme) && /sauf dans la catégorie « concurrence »/.test(systeme) && /AVANT qu'on nous demande un devis/.test(systeme),
+    'consignes : extrait mot pour mot, nous ignorés, concurrents seulement en « concurrence », démarcher avant le devis');
+  verif(/« idee » est une suggestion d'offre, pas un fait/.test(systeme) && /ne promet ni prix ni remise/.test(systeme), 'consignes : l\'idée d\'offre est une suggestion, sans fait nouveau ni prix');
+  verif(TOUTES.filter((c) => c !== 'cse').every((c) => demande.includes(`- ${c} : `)) && !demande.includes('- cse : '), 'consignes : catégories allumées seulement');
+  verif(demande.includes('depuis le 2026-11-14') && demande.includes('au moins 5 postes') && demande.includes('Zone, dans cet ordre : Caen, Mondeville'), 'consignes : période de 30 jours, 5 postes, zone');
+  verif(['Journal des entreprises', 'LinkedIn', 'Indeed', 'Caen la Mer', 'marches-publics.gouv.fr', 'CCI Caen Normandie', 'Stade Malherbe'].every((x) => demande.includes(x)), 'consignes : presse, LinkedIn, offres, collectivités, marchés, CCI, clubs de partenaires');
+  verif(demande.includes('ADECCO') && demande.includes('Entreprise Déjà Vue — recrutement') && demande.includes('Viser la logistique.') && /novembre-janvier/.test(demande), 'consignes : exclusions, déjà signalés, consignes de l\'équipe, saison');
+  verif(/idée d'offre sur mesure/.test(demande) && consignesOpportunites({ aujourdhui: AUJ, ow: { ...OW, idees: false } }).demande.includes('Laisse « idee » vide.'), 'consignes : idées d\'offre, coupables par un admin');
+  const p = parametres({ systeme, demande, maxRecherches: OW.max_recherches, effort: OW.effort, schema: SCHEMA_OPPORTUNITES });
+  verif(p.output_config.format.schema === SCHEMA_OPPORTUNITES && p.output_config.effort === 'medium' && p.tools[0].type === 'web_search_20260318' && p.tools[0].max_uses === 25 && p.model === 'claude-opus-5-5',
+    'requête : schéma des opportunités, effort moyen, 25 recherches web, Claude Opus 5.5');
+  const it = SCHEMA_OPPORTUNITES.properties.opportunites.items;
+  verif(it.required.length === Object.keys(it.properties).length && it.properties.categorie.enum.length === 16 && it.additionalProperties === false, 'schéma : tous les champs requis, 16 catégories');
+}
+
+// ------------------------------------------------------------------ boucle avec un client SIMULÉ
+{
+  const appels = [];
+  const json = { opportunites: [{ societe: 'Logistique Fictive', categorie: 'recrutement', fait: 'recrute 12 préparateurs à Caen', ville: 'Caen', postes: 12, date_evenement: '', url: 'https://fr.indeed.com/x', extrait: 'Logistique Fictive recrute 12 préparateurs de commandes à Caen', date_publication: '2026-12-10', type_source: 'offre_emploi', idee: '' }] };
+  const message = { model: 'claude-opus-5-5', stop_reason: 'end_turn', content: [{ type: 'server_tool_use', id: 's1', name: 'web_search', input: {} }, { type: 'web_search_tool_result', tool_use_id: 's1', content: [] }, { type: 'text', text: JSON.stringify(json) }],
+    usage: { input_tokens: 20000, output_tokens: 3000, cache_read_input_tokens: 40000, server_tool_use: { web_search_requests: 4 } } };
+  const client = { beta: { messages: { stream: (params) => { appels.push(params); return { finalMessage: async () => message }; } } } };
+  const res = await rechercherJson({ client, systeme: 's', demande: 'd', schema: SCHEMA_OPPORTUNITES, cleListe: 'opportunites', maxRecherches: 25, effort: 'medium' });
+  verif(res.elements.length === 1 && res.elements[0].postes === 12 && appels.length === 1, 'boucle : liste « opportunites » lue dans la réponse');
+  const attendu = (20000 * 4 + 3000 * 20 + 40000 * 0.2) / 1e6 + 4 * 0.01;
+  verif(Math.abs(res.cout.usd - attendu) < 1e-9 && res.cout.recherches === 4, `boucle : coût réel calculé depuis usage (${res.cout.usd.toFixed(4)} $)`);
+  const mauvais = { ...message, content: [{ type: 'text', text: '{"recrutements":[]}' }] };
+  const r2 = await rechercherJson({ client: { beta: { messages: { stream: () => ({ finalMessage: async () => mauvais }) } } }, systeme: 's', demande: 'd', schema: SCHEMA_OPPORTUNITES, cleListe: 'opportunites', maxRecherches: 25, effort: 'medium' });
+  verif(r2.erreur && /illisible/.test(r2.erreur) && !r2.elements.length, 'boucle : réponse sans « opportunites » = erreur, rien d\'inventé');
+}
+
+// ------------------------------------------------------------------ vérification sur la page
+const PAGES = {
+  'https://www.ouest-france.fr/a': '<html><body>' + 'x'.repeat(300) + '<p>Bâtiments Fictifs ouvre un nouvel atelier à Mondeville et réunira ses 80 salariés en janvier.</p></body></html>',
+  'https://www.exemple.fr/sans-extrait': '<html><body>' + 'y'.repeat(300) + '<p>Clinique Fictive : actualités du mois.</p></body></html>',
+  'https://www.exemple.fr/sans-nom': '<html><body>' + 'z'.repeat(300) + '<p>Une PME annonce son déménagement dans de nouveaux locaux à Ifs en janvier.</p></body></html>',
+};
+const lirePage = async (url) => { if (PAGES[url]) return PAGES[url]; throw new Error('403'); };
+const el = (x) => ({ ville: 'Caen', postes: 0, fait: '', date_evenement: '', date_publication: '2026-12-10', type_source: 'autre', idee: '', ...x });
+const ELEMENTS = [
+  el({ societe: 'Logistique Fictive', categorie: 'recrutement', fait: 'recrute 12 préparateurs à Caen', postes: 12, url: 'https://fr.indeed.com/emplois?q=logistique', extrait: 'Logistique Fictive recrute 12 préparateurs de commandes à Caen', type_source: 'offre_emploi', idee: 'Un escape game d\'intégration pour les nouvelles recrues.' }),
+  el({ societe: 'Bâtiments Fictifs', categorie: 'ouverture', fait: 'ouvre un nouvel atelier à Mondeville', ville: 'Mondeville', url: 'https://www.ouest-france.fr/a', extrait: 'Bâtiments Fictifs ouvre un nouvel atelier à Mondeville', type_source: 'presse', date_publication: '' }),
+  el({ societe: 'Ville Fictive', categorie: 'marche_public', fait: 'lance une consultation pour l\'arbre de Noël du personnel', date_evenement: '2027-01-15', url: 'https://www.boamp.fr/avis/1', extrait: 'Consultation : animation de l\'arbre de Noël du personnel de la Ville Fictive', date_publication: '2026-09-01', type_source: 'site_public' }),
+  el({ societe: 'CCI Fictive', categorie: 'agenda', fait: 'organise une matinale des dirigeants', date_evenement: '2027-01-20', url: 'https://www.caen.cci.fr/agenda/1', extrait: 'Matinale des dirigeants le 20 janvier 2027 à la CCI Fictive', type_source: 'site_public' }),
+  el({ societe: 'Club Sans Date', categorie: 'agenda', url: 'https://www.exemple.org/club', extrait: 'Le Club Sans Date se réunit chaque mois à Caen' }),
+  el({ societe: 'Séminaire Passé', categorie: 'seminaire', date_evenement: '2026-12-01', url: 'https://www.exemple.org/sem', extrait: 'Séminaire Passé a réuni ses équipes le 1er décembre' }),
+  el({ societe: 'Atome Game', categorie: 'concurrence', fait: 'ferme ses portes fin décembre', url: 'https://www.exemple.org/ferme', extrait: 'Atome Game fermera définitivement ses portes fin décembre' }),
+  el({ societe: 'Atome Game', categorie: 'ouverture', url: 'https://www.exemple.org/ouvre', extrait: 'Atome Game ouvre une nouvelle salle à Caen' }),
+  el({ societe: 'CSE Fictif', categorie: 'cse', url: 'https://www.exemple.org/cse', extrait: 'Le CSE Fictif cherche des sorties pour le personnel' }),
+  el({ societe: 'Catégorie Inventée', categorie: 'inventee', url: 'https://www.exemple.org/x', extrait: 'Une catégorie qui n\'existe pas du tout' }),
+  el({ societe: 'Adecco Caen', categorie: 'recrutement', postes: 30, url: 'https://www.adecco.fr/c', extrait: 'Adecco recrute 30 intérimaires pour un client du secteur' }),
+  el({ societe: 'Petite Boutique', categorie: 'recrutement', postes: 2, url: 'https://www.hellowork.com/b', extrait: 'Petite Boutique recrute deux vendeurs pour les fêtes' }),
+  el({ societe: 'Clinique Fictive', categorie: 'celebration', url: 'https://www.exemple.fr/sans-extrait', extrait: 'Clinique Fictive fête ses vingt ans cette année' }),
+  el({ societe: 'Ancienne Usine', categorie: 'nomination', url: 'https://www.exemple.org/n', extrait: 'Ancienne Usine nomme un nouveau directeur de site', date_publication: '2026-09-01' }),
+  el({ societe: 'GAMEDOOR·41', categorie: 'recrutement', postes: 6, url: 'https://gamedoor41.fr/emploi', extrait: 'GAMEDOOR·41 recrute six game masters pour la saison' }),
+  el({ societe: 'logistique fictive', categorie: 'recrutement', postes: 12, url: 'https://www.linkedin.com/jobs/view/1', extrait: 'Logistique Fictive recrute encore des préparateurs' }),
+  el({ societe: 'Sans Adresse', categorie: 'ouverture', url: 'pas une adresse', extrait: 'Sans Adresse ouvre un magasin à Caen' }),
+  el({ societe: 'Futur Lointain', categorie: 'ouverture', url: 'https://www.exemple.org/f', extrait: 'Futur Lointain ouvre un magasin à Caen', date_publication: '2027-03-01' }),
+  el({ societe: 'Trop Court', categorie: 'ouverture', url: 'https://www.exemple.org/c', extrait: 'Ouvre.' }),
+  el({ societe: 'Société Absente', categorie: 'demenagement', url: 'https://www.exemple.fr/sans-nom', extrait: 'Une PME annonce son déménagement dans de nouveaux locaux à Ifs' }),
+];
+const owSansCse = { ...OW, categories: { ...OW.categories, cse: false } };
+const { faits, rejets } = await verifierOpportunites(ELEMENTS, { ow: owSansCse, aujourdhui: AUJ, concurrents: CONCURRENTS, lirePage });
+const parSoc = Object.fromEntries(faits.map((f) => [f.societe, f]));
+{
+  verif(faits.length === 5, `vérification : 5 opportunités gardées sur ${ELEMENTS.length} (${faits.map((f) => f.societe).join(', ')})`);
+  const attendus = { 'agenda sans date': 1, 'déjà passé': 1, concurrent: 1, 'catégorie coupée': 1, 'catégorie inconnue': 1, 'intérim ou cabinet': 1, 'moins de 5 postes': 1,
+    'extrait introuvable sur la page': 1, 'trop ancien': 1, 'c\'est nous': 1, doublon: 1, 'sans URL': 1, 'date de publication dans le futur': 1, 'sans extrait': 1, 'entreprise absente de la page': 1 };
+  verif(Object.entries(attendus).every(([k, n]) => rejets[k] === n) && Object.keys(rejets).length === Object.keys(attendus).length, `vérification : rejets comptés ${JSON.stringify(rejets)}`);
+  const a = parSoc['Logistique Fictive'];
+  verif(a.cle === `opportunites_web:recrutement:${normSociete('Logistique Fictive')}:2026-12` && a.source === 'opportunites_web' && a.type === 'recrutement', 'fait : un signal par entreprise, catégorie et mois');
+  verif(a.details.support === 'Indeed' && a.details.extrait_verifie === false && a.details.postes === 12 && a.details.idee === 'Un escape game d\'intégration pour les nouvelles recrues' && a.details.dans_zone === true,
+    'fait : page Indeed illisible -> gardé, « non vérifié », postes, idée et zone repris');
+  const b = parSoc['Bâtiments Fictifs'];
+  verif(b.details.support === 'Ouest-France' && b.details.extrait_verifie === true && b.details.postes === null && b.date_fait === null && b.donnees.trouve_par === 'recherche web (Claude)',
+    'fait : article relu, extrait retrouvé ; sans nombre ni date dans la réponse : rien d\'inventé');
+  const c = parSoc['Ville Fictive'];
+  verif(c && c.type === 'marche_public' && c.details.date_limite === '2027-01-15' && c.cle.endsWith(':2027-01-15'), 'fait : vieil avis gardé car sa date limite est à venir ; clé par date');
+  verif(parSoc['Atome Game'] && parSoc['Atome Game'].type === 'concurrence', 'fait : un concurrent qui ferme est gardé (catégorie concurrence), pas son ouverture');
+  verif(parSoc['CCI Fictive'] && parSoc['CCI Fictive'].details.date_evenement === '2027-01-20', 'fait : salon avec sa date');
+  const sansIdee = await verifierOpportunites([ELEMENTS[0]], { ow: { ...OW, idees: false }, aujourdhui: AUJ, lirePage });
+  verif(sansIdee.faits[0].details.idee === null, 'fait : idées coupées par un admin -> pas d\'idée gardée');
+  verif(supportWeb('https://www.welcometothejungle.com/fr/x', 'autre').support === 'Welcome to the Jungle' && supportWeb('https://www.linkedin.com/posts/x', 'linkedin').type_source === 'linkedin'
+    && supportWeb('https://www.boamp.fr/avis/1', 'autre').type_source === 'site_public' && supportWeb('https://carrieres.exemple.com/x', 'site_entreprise').support === 'carrieres.exemple.com',
+    'support : sites d\'offres, LinkedIn, BOAMP, site inconnu (son adresse)');
+}
+
+// ------------------------------------------------------------------ signaux écrits dans le CRM
+{
+  const idx = construireIndex([], []);
+  const signal = (soc, reglages = R) => preparerSignal(completerFait(parSoc[soc], null), { index: idx, aujourdhui: AUJ, reglages });
+  const sa = signal('Logistique Fictive');
+  verif(sa.titre === 'Logistique Fictive recrute 12 préparateurs à Caen' && sa.type === 'recrutement' && sa.source === 'opportunites_web', `signal : titre « ${sa.titre} »`);
+  verif(/^Publié le .* sur Indeed : « Logistique Fictive recrute 12 préparateurs/.test(sa.resume) && /\(Indeed, /.test(sa.pourquoi_maintenant), `signal : résumé cité mot pour mot (${sa.resume})`);
+  verif(/Idée à proposer : Un escape game d'intégration pour les nouvelles recrues\./.test(sa.comment) && /ouvrir le lien pour confirmer/.test(sa.comment), `signal : idée d'offre + « ouvrir le lien pour confirmer » (${sa.comment})`);
+  verif(sa.accroche.startsWith('Bonjour, j\'ai vu que Logistique Fictive recrute 12 préparateurs à Caen. Pour bien intégrer de nouvelles recrues') && sa.accroche.includes(R.presentation) && !/France Travail/.test(sa.accroche),
+    `signal : accroche avec le fait et l'angle (${sa.accroche.slice(0, 100)}…)`);
+  verif(/12 postes à pourvoir\./.test(sa.pourquoi_eux), `signal : pourquoi eux = postes (${sa.pourquoi_eux})`);
+  verif(sa.donnees.score_detail.recrues === 18 && sa.donnees.score_detail.distance === 18 && sa.donnees.score_detail.type === 25, 'score : 12 postes, ville dans la zone, recrutement');
+  const sb = signal('Bâtiments Fictifs');
+  verif(sb.titre === 'Bâtiments Fictifs ouvre un nouvel atelier à Mondeville' && /^Ouverture, agrandissement, inauguration \(Ouest-France\)\.$/.test(sb.pourquoi_maintenant) && !/confirmer/.test(sb.comment),
+    `signal : article relu (${sb.titre} — ${sb.pourquoi_maintenant})`);
+  verif(sb.accroche.includes('Félicitations ! C\'est souvent l\'occasion de réunir toute l\'équipe.') && sb.donnees.score_detail.recence === 0, 'signal : angle de la catégorie ; sans date, pas de points de récence inventés');
+  const sc = signal('Ville Fictive');
+  verif(sc.accroche === null && /^Date limite de réponse : le .*2027 \(le BOAMP, /.test(sc.pourquoi_maintenant) && /plateforme/.test(sc.comment) && sc.donnees.score_detail.delai === 10,
+    `signal : marché public sans appel à froid, date limite (${sc.pourquoi_maintenant})`);
+  const sd = signal('CCI Fictive');
+  verif(sd.accroche === null && /^Organisateur : CCI Fictive\./.test(sd.pourquoi_eux) && /^Le .*2027/.test(sd.pourquoi_maintenant) && sd.donnees.score_detail.a_venir === 8 && /agenda de Jules/.test(sd.comment),
+    `signal : salon à mettre à l'agenda (${sd.pourquoi_maintenant})`);
+  const se = signal('Atome Game');
+  verif(se.accroche === null && se.type === 'concurrence' && /Pas d'appel au concurrent/.test(se.comment), 'signal : concurrent qui ferme -> relancer nos clients, pas d\'appel');
+  const perso = signal('Bâtiments Fictifs', { ...R, accroches: { web_ouverture: 'Bonjour {societe}, accroche ouverture de l\'équipe.', opportunite: 'Bonjour {societe}, accroche générale.' } });
+  const gen = signal('Logistique Fictive', { ...R, accroches: { web_ouverture: 'x', opportunite: 'Bonjour {societe}, accroche générale.' } });
+  verif(perso.accroche === 'Bonjour Bâtiments Fictifs, accroche ouverture de l\'équipe.' && gen.accroche === 'Bonjour Logistique Fictive, accroche générale.', 'signal : accroches modifiables par un admin (par catégorie, ou pour toutes)');
+  // Le même fait trouvé par la presse et par le web ne donne qu'un signal (le mieux noté).
+  const presse = { ...sb, cle: 'presse:1', source: 'presse', score: sb.score + 5 };
+  const sel = selectionner([sb, presse], { score_min: 20, max_signaux: 60 });
+  verif(sel.gardes.length === 1 && sel.gardes[0].source === 'presse' && sel.meme_fait.length === 1, 'sélection : même fait vu par la presse et le web = un seul signal');
+}
+
+// ------------------------------------------------------------------ coût du mois par robot (plafonds séparés)
+{
+  const runs = [
+    { rapport: { robot: 'radar', ia: { cout_eur: 2.5 } } },
+    { rapport: { robot: 'veille', sources: { opportunites_web: { cout_eur: 3.1 } } } },
+    { rapport: { robot: 'veille', sources: { opportunites_web: { statut: "pas aujourd'hui" } } } },
+    { rapport: { robot: 'veille', ia: { cout_eur: 99 } } },
+    { rapport: null },
+  ];
+  const signaux = [{ societe: 'A', type: 'recrutement' }, { societe: 'B', type: 'ouverture' }, { societe: 'A', type: 'recrutement' }, { societe: null, type: 'autre' }, { societe: 'C', type: null }];
+  const appels = [];
+  const fauxSb = { from: (table) => {
+    const q = { select: () => q, eq: (...a) => { appels.push(['eq', table, ...a]); return q; }, order: () => q,
+      gte: (...a) => { appels.push(['gte', table, ...a]); return table === 'crm_veille_runs' ? Promise.resolve({ data: runs, error: null }) : q; },
+      limit: () => Promise.resolve({ data: signaux, error: null }) };
+    return q;
+  } };
+  const st = creerStore({ sb: fauxSb });
+  verif(await st.coutIaDuMois(AUJ, 'veille') === 3.1 && await st.coutIaDuMois(AUJ) === 2.5, 'coût du mois : veille et radar comptés à part');
+  verif(appels.some((x) => x[0] === 'gte' && x[3] === '2026-12-01T00:00:00Z'), 'coût du mois : depuis le 1er du mois');
+  const deja = await st.faitsSignales('2026-12-01');
+  verif(deja.join(' | ') === 'A — recrutement | B — ouverture | C — autre' && !appels.some((x) => x[0] === 'eq' && x[1] === 'crm_signaux'), `déjà signalés : toutes sources, « entreprise — type », sans doublon (${deja.join(' | ')})`);
+}
+
+console.log(`\n${ok} vérifications réussies, ${ko} en échec`); process.exit(ko ? 1 : 0);

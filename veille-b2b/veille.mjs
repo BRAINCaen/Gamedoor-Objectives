@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // VEILLE B2B du CRM GAMEDOOR·41 : chaque matin (lundi à vendredi), lit des sources publiques (gratuites, sauf la recherche
-// web des recrutements par Claude, plafonnée), en tire des
+// web des opportunités par Claude, plafonnée), en tire des
 // signaux commerciaux (entreprise du secteur à qui proposer un team building, et pourquoi maintenant) et les écrit dans
 // la table crm_signaux du CRM (Supabase), affichée dans l'onglet 🎯 Assistant.
 //
@@ -9,23 +9,23 @@
 //   node veille.mjs --detail           affiche chaque signal en entier (à garder pour le poste local : noms d'entreprises)
 //   node veille.mjs --sources=bodacc,presse   seulement ces sources
 //   node veille.mjs --date=2026-12-14  rejouer comme si l'on était ce jour-là
-//   node veille.mjs --dry-run --avec-ia     essai AVEC la recherche des recrutements (payante, mêmes conditions de plafond)
-//   node veille.mjs --recrutements-maintenant  lancer la recherche des recrutements même si ce n'est pas son jour
-//                                              (ou RECRUTEMENTS_MAINTENANT=1)
+//   node veille.mjs --dry-run --avec-ia     essai AVEC la recherche web des opportunités (payante, mêmes conditions de plafond)
+//   node veille.mjs --opportunites-maintenant  lancer la recherche des opportunités même si ce n'est pas son jour
+//                                              (ou OPPORTUNITES_MAINTENANT=1)
 //
 // Secrets : SUPABASE_URL, SUPABASE_SERVICE_KEY (sans eux : réglages par défaut, pas de rapprochement, rien n'est écrit) ;
-// ANTHROPIC_API_KEY (recrutements par la recherche web de Claude : sans elle, « non configurée ») ;
+// ANTHROPIC_API_KEY (opportunités par la recherche web de Claude : sans elle, « non configurée ») ;
 // FT_CLIENT_ID, FT_CLIENT_SECRET (API France Travail, facultatifs et éteints par défaut : sinon « non configuré »).
 import Anthropic from '@anthropic-ai/sdk';
 import { creerStore } from './lib/store.mjs';
-import { DEFAUTS_VEILLE, fusionnerReglages } from './lib/reglages.mjs';
+import { DEFAUTS_VEILLE, CONCURRENTS, fusionnerReglages } from './lib/reglages.mjs';
 import { construireIndex } from './lib/rapprochement.mjs';
 import { creerAnnuaire } from './lib/entreprise.mjs';
 import { lireBodacc, analyserBodacc, filtrerBodacc } from './lib/sources/bodacc.mjs';
 import { lireBoamp, analyserAvisBoamp, depuisJours } from './lib/sources/boamp.mjs';
 import { franceTravailConfigure, lireFranceTravail, regrouperOffres } from './lib/sources/france-travail.mjs';
 import { lireRss, dedoublonnerArticles, analyserArticle } from './lib/sources/presse.mjs';
-import { consignesRecrutements, decisionRecrutements, verifierRecrutements, SCHEMA_RECRUTEMENTS } from './lib/sources/recrutements-web.mjs';
+import { CATEGORIES, consignesOpportunites, decisionOpportunites, verifierOpportunites, SCHEMA_OPPORTUNITES } from './lib/sources/opportunites-web.mjs';
 import { rechercherJson } from './lib/radar/ia.mjs';
 import { compter, completerFait, preparerSignal, selectionner } from './lib/pipeline.mjs';
 import { afficherRapport, afficherSignaux, enCI } from './lib/affichage.mjs';
@@ -36,7 +36,7 @@ const option = (nom) => { const a = args.find((x) => x.startsWith(`--${nom}=`));
 const DRY = args.includes('--dry-run') || ['1', 'true', 'oui'].includes(String(process.env.DRY_RUN || '').toLowerCase());
 const DETAIL = args.includes('--detail');
 const AVEC_IA_EN_ESSAI = args.includes('--avec-ia');
-const RECRUTEMENTS_MAINTENANT = args.includes('--recrutements-maintenant') || ['1', 'true', 'oui'].includes(String(process.env.RECRUTEMENTS_MAINTENANT || '').toLowerCase());
+const OPPORTUNITES_MAINTENANT = args.includes('--opportunites-maintenant') || ['1', 'true', 'oui'].includes(String(process.env.OPPORTUNITES_MAINTENANT || '').toLowerCase());
 const SEULES = (option('sources') || '').split(',').map((s) => s.trim()).filter(Boolean);
 const AUJ = option('date') || isoJour(new Date());
 const log = (...m) => console.log(...m);
@@ -74,11 +74,12 @@ async function sourceBoamp({ r }) {
 }
 
 /** Fiche de l'annuaire d'une entreprise nommée par la source (nom exact, un seul résultat) ; filtre fermée / opposition. */
-async function ficheParNom(f, { r, annuaire, rep }) {
+async function ficheParNom(f, { r, annuaire, rep, sansOpposition = false }) {
   const dep = /^\d{5}$/.test(f.code_postal || '') ? f.code_postal.slice(0, 2) : r.departements[0];
   const fiche = await annuaire.parNom(f.societe, dep);
   if (fiche && fiche.etat === 'C') { compter(rep, 'entreprise fermée'); return { garder: false }; }
-  if (fiche && fiche.opposition && r.exclure_opposition_prospection) { compter(rep, 'opposée à la prospection commerciale'); return { garder: false }; }
+  // Opposition au démarchage : ne vaut pas pour un marché public (l'acheteur demande des offres) ni pour un salon (on y va).
+  if (fiche && fiche.opposition && r.exclure_opposition_prospection && !sansOpposition) { compter(rep, 'opposée à la prospection commerciale'); return { garder: false }; }
   return { garder: true, fiche };
 }
 
@@ -95,32 +96,33 @@ async function sourceFranceTravail({ r, annuaire }) {
   return { faits, rep };
 }
 
-// Recrutements par la recherche web de Claude (pages publiques, sans clé France Travail). Payant : voir recrutements-web.mjs.
-async function sourceRecrutementsWeb({ r, annuaire, store }) {
-  const rw = r.recrutements_web;
-  const opts = { cle: !!process.env.ANTHROPIC_API_KEY, aujourdhui: AUJ, forcer: RECRUTEMENTS_MAINTENANT, essai: DRY, avecIa: AVEC_IA_EN_ESSAI, base: !!store };
+// Opportunités par la recherche web de Claude (pages publiques, sans clé France Travail). Payant : voir opportunites-web.mjs.
+async function sourceOpportunitesWeb({ r, annuaire, store }) {
+  const ow = r.opportunites_web;
+  const opts = { cle: !!process.env.ANTHROPIC_API_KEY, aujourdhui: AUJ, forcer: OPPORTUNITES_MAINTENANT, essai: DRY, avecIa: AVEC_IA_EN_ESSAI, base: !!store };
   // Le coût du mois n'est lu que si tout le reste permet de lancer la recherche.
-  const avant = decisionRecrutements(rw, { ...opts, dejaDepense: 0 });
+  const avant = decisionOpportunites(ow, { ...opts, dejaDepense: 0 });
   const dejaDepense = avant.lancer ? Math.round((await store.coutIaDuMois(AUJ, 'veille')) * 100) / 100 : null;
-  const d = decisionRecrutements(rw, { ...opts, dejaDepense });
+  const d = decisionOpportunites(ow, { ...opts, dejaDepense });
   if (!d.lancer) return { faits: [], rep: { statut: d.statut, ...(dejaDepense !== null ? { deja_depense_eur: dejaDepense } : {}) } };
-  const dejaSignalees = await store.societesSignalees('recrutements_web', `${AUJ.slice(0, 7)}-01`);
-  const { systeme, demande } = consignesRecrutements({ aujourdhui: AUJ, rw, lieux: r.presse.lieux, exclus: rw.noms_exclus, dejaSignalees });
+  const dejaSignales = await store.faitsSignales(`${AUJ.slice(0, 7)}-01`);
+  const { systeme, demande } = consignesOpportunites({ aujourdhui: AUJ, ow, exclus: ow.noms_exclus, dejaSignales });
   const client = new Anthropic({ timeout: 15 * 60 * 1000, maxRetries: 2 });
-  const res = await rechercherJson({ client, systeme, demande, schema: SCHEMA_RECRUTEMENTS, cleListe: 'recrutements', maxRecherches: rw.max_recherches, effort: rw.effort });
+  const res = await rechercherJson({ client, systeme, demande, schema: SCHEMA_OPPORTUNITES, cleListe: 'opportunites', maxRecherches: ow.max_recherches, effort: ow.effort });
   // Que des nombres : le journal GitHub est public (les noms se lisent dans le CRM).
   const rep = {
     ...(res.erreur ? { statut: `erreur : ${res.erreur}` } : {}),
     modele: res.modele, requetes: res.requetes, recherches: res.cout.recherches, jetons_entree: res.cout.entree, jetons_sortie: res.cout.sortie,
-    cout_usd: Math.round(res.cout.usd * 100) / 100, cout_eur: Math.round(res.cout.usd * rw.taux_usd_eur * 100) / 100,
+    cout_usd: Math.round(res.cout.usd * 100) / 100, cout_eur: Math.round(res.cout.usd * ow.taux_usd_eur * 100) / 100,
     deja_depense_eur: dejaDepense, lus: res.elements.length,
   };
-  const { faits: bruts, rejets } = await verifierRecrutements(res.elements, { rw, aujourdhui: AUJ });
+  const { faits: bruts, rejets } = await verifierOpportunites(res.elements, { ow, aujourdhui: AUJ, concurrents: CONCURRENTS });
   if (Object.keys(rejets).length) rep.ecartes = { ...rejets };
+  rep.par_categorie = bruts.reduce((o, f) => ({ ...o, [f.details.categorie]: (o[f.details.categorie] || 0) + 1 }), {});
   rep.extraits_non_verifiables = bruts.filter((f) => !f.details.extrait_verifie).length;
   const faits = [];
   for (const f of bruts) {
-    const { garder, fiche } = await ficheParNom(f, { r, annuaire, rep });
+    const { garder, fiche } = await ficheParNom(f, { r, annuaire, rep, sansOpposition: (CATEGORIES[f.details.categorie] || {}).accroche === false });
     if (garder) faits.push(completerFait(f, fiche));
   }
   return { faits, rep };
@@ -150,7 +152,7 @@ async function sourcePresse({ r, annuaire, index }) {
   return { faits, rep };
 }
 
-const SOURCES = { bodacc: sourceBodacc, boamp: sourceBoamp, france_travail: sourceFranceTravail, recrutements_web: sourceRecrutementsWeb, presse: sourcePresse };
+const SOURCES = { bodacc: sourceBodacc, boamp: sourceBoamp, france_travail: sourceFranceTravail, opportunites_web: sourceOpportunitesWeb, presse: sourcePresse };
 
 // ---------------------------------------------------------------- passage
 async function main() {

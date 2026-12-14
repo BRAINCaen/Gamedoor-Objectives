@@ -4,6 +4,7 @@
 // sauter la phrase entière). Les accroches proposent un échange ; elles ne promettent ni prix ni conditions.
 import { dateFR, couper, liste, pluriel, remplir, majuscule, ponctuationPropre } from './util.mjs';
 import { libelleTranche, aDesSalaries, distanceKm } from './entreprise.mjs';
+import { CATEGORIES } from './sources/opportunites-web.mjs';
 
 export const ACCROCHES = {
   creation: "Bonjour, j'ai vu que {societe} a été immatriculée{a_ville} (BODACC du {date}) : félicitations pour ce lancement ! {presentation} Quand viendra le moment de réunir votre équipe, accepteriez-vous que nous en parlions quelques minutes ?",
@@ -11,7 +12,9 @@ export const ACCROCHES = {
   demenagement: "Bonjour, j'ai vu au BODACC du {date} que {societe} {verbe}{a_ville}. De nouveaux locaux, c'est une belle occasion de réunir l'équipe. {presentation} Puis-je vous présenter ce que nous proposons, en quelques minutes ?",
   nomination: "Bonjour, j'ai vu au BODACC du {date} une évolution dans la direction de {societe}. Un moment d'équipe aide souvent à lancer une nouvelle dynamique. {presentation} Accepteriez-vous un court échange à ce sujet ?",
   recrutement: "Bonjour, j'ai vu que {societe} avait publié {offres} offres d'emploi sur France Travail depuis le {depuis}. Pour bien intégrer de nouvelles recrues, un moment d'équipe fait souvent la différence. {presentation} Pourrions-nous en parler quelques minutes ?",
-  recrutement_web: "Bonjour, j'ai vu que {societe} recrutait{a_ville}{postes_txt}. Pour bien intégrer de nouvelles recrues, un moment d'équipe fait souvent la différence. {presentation} Pourrions-nous en parler quelques minutes ?",
+  // Opportunités trouvées par la recherche web : {fait} = ce que dit la source (« recrute 12 préparateurs à Caen ») ;
+  // {angle} = l'angle de la catégorie. Modifiable par catégorie (accroches.web_<catégorie>) ou pour toutes (accroches.opportunite).
+  opportunite: "Bonjour, j'ai vu que {societe} {fait}. {angle} {presentation} Pourrions-nous en parler quelques minutes ?",
   marche_public: "Bonjour, nous avons pris connaissance de votre consultation « {objet} », publiée au BOAMP le {date}. {presentation} Nous étudions le dossier pour vous adresser une offre par votre plateforme avant le {limite}.",
   presse: "Bonjour, j'ai lu dans {media} du {date} : « {titre} ». {angle} {presentation} Seriez-vous d'accord pour en parler quelques minutes ?",
 };
@@ -59,14 +62,14 @@ function pourquoiEux(f) {
   let phrase1 = p.length ? `${majuscule(p.join(', '))}.` : '';
   const l = lieuTexte(f);
   const km = distanceKm(f.coord);
-  const lieu = l ? `${f.type === 'recrutement' ? 'Postes à' : 'Installée à'} ${l}${km !== null ? `, à environ ${km} km de Mondeville (à vol d'oiseau)` : ''}.` : '';
+  const web = !!(f.details && f.details.web);
+  const prefixe = f.type === 'recrutement' ? 'Postes à' : web ? 'À' : 'Installée à';
+  const lieu = l ? `${prefixe} ${l}${km !== null ? `, à environ ${km} km de Mondeville (à vol d'oiseau)` : ''}.` : '';
   let taille = '';
   if (f.effectif_code && aDesSalaries(f.effectif_code)) taille = `Effectif : ${libelleTranche(f.effectif_code)}${f.effectif_annee ? ` (INSEE, ${f.effectif_annee})` : ' (INSEE)'}.`;
   else if (f.type !== 'recrutement' && f.siren) taille = 'Effectif salarié non connu à ce jour.';
-  if (f.type === 'recrutement' && f.details && f.details.web) {
-    const m = f.details.metiers && f.details.metiers.length ? liste(f.details.metiers.slice(0, 4)) : '';
-    const p = f.details.postes ? `${pluriel(f.details.postes, 'poste')} à pourvoir${m ? ` (${m})` : ''}.` : m ? `Postes : ${m}.` : '';
-    taille = [p, taille].filter(Boolean).join(' ');
+  if (web) {
+    taille = [f.details.postes ? `${pluriel(f.details.postes, 'poste')} à pourvoir.` : '', taille].filter(Boolean).join(' ');
   } else if (f.type === 'recrutement' && f.details) taille = `${pluriel(f.details.offres, 'offre')} pour ${pluriel(f.details.postes, 'poste')}${f.details.metiers && f.details.metiers.length ? ` (${liste(f.details.metiers.slice(0, 4))})` : ''}.${taille ? ` ${taille}` : ''}`;
   const crm = phraseCrm(f);
   if (!phrase1 && f.societe && f.type !== 'marche_public') phrase1 = `${f.societe}.`;
@@ -91,6 +94,21 @@ export function rediger(f, { presentation, accroches = {} } = {}) {
       pourquoi_eux: [f.societe ? `${f.societe} (${d.trouvee_par}).` : 'Le titre ne nomme pas clairement l\'entreprise : lire l\'article pour l\'identifier.', phraseCrm(f)].filter(Boolean).join(' '),
       pourquoi_maintenant: `Article paru le ${date}${d.media ? ` dans ${d.media}` : ''} : « ${citation(couper(d.titre, 200))} ».`,
       comment: `Lire l'article pour ${f.societe ? 'confirmer le fait et' : ''} trouver le bon interlocuteur (dirigeant, RH ou communication). ${COMMENT_PRESSE[f.type] || ''}`.replace(/\s+/g, ' ').trim(),
+    };
+  } else if (f.source === 'opportunites_web') {
+    // Opportunité trouvée par la recherche web de Claude : le fait vient de la source (extrait relu sur la page).
+    const cat = CATEGORIES[d.categorie] || {};
+    const sup = d.support || 'le web';
+    const quand = f.date_fait ? ` (${sup}, ${date})` : ` (${sup})`;
+    const evt = d.date_evenement ? dateFR(d.date_evenement) : null;
+    const QUAND_EVT = { marche_public: 'Date limite de réponse : le ', agenda: 'Le ', seminaire: 'Prévu le ' };
+    Object.assign(vars, { fait: d.fait || undefined, angle: cat.angle || '' });
+    t = {
+      titre: d.fait ? `${f.societe} ${d.fait}` : `${f.societe} : ${String(cat.libelle || 'opportunité').toLowerCase()}`,
+      resume: `${f.date_fait ? `Publié le ${date} sur` : 'Trouvé sur'} ${sup} : « ${citation(couper(d.extrait, 240))} ».`,
+      pourquoi_maintenant: evt ? `${QUAND_EVT[d.categorie] || 'Date annoncée : le '}${evt}${quand}.` : `${cat.libelle || 'Actualité'}${quand}.`,
+      comment: `${cat.comment || ''}${d.idee ? ` Idée à proposer : ${d.idee}.` : ''}${d.extrait_verifie ? '' : ' Le robot n\'a pas pu relire la page (fréquent sur les sites d\'offres et LinkedIn) : ouvrir le lien pour confirmer avant d\'appeler.'}`.trim(),
+      ...(d.categorie === 'agenda' ? { pourquoi_eux: [`Organisateur : ${f.societe}.`, f.ville ? `Lieu : ${f.ville}.` : '', phraseCrm(f)].filter(Boolean).join(' ') } : {}),
     };
   } else if (f.type === 'creation') {
     const imm = d.date_immatriculation ? dateFR(d.date_immatriculation) : null;
@@ -122,16 +140,6 @@ export function rediger(f, { presentation, accroches = {} } = {}) {
       pourquoi_maintenant: `Modification de l'administration publiée au BODACC le ${date}.`,
       comment: `Interlocuteur : la direction ou les RH${dirig ? ` (dirigeants inscrits à l'Annuaire des entreprises : ${dirig})` : ''}. Angle : une direction qui évolue, un moment de cohésion pour lancer la dynamique.`,
     };
-  } else if (f.source === 'recrutements_web') {
-    const sup = d.support || 'le web';
-    const quand = f.date_fait ? ` (${sup}, ${date})` : ` (${sup})`;
-    vars.postes_txt = d.postes ? ` : ${pluriel(d.postes, 'poste')} à pourvoir` : '';
-    t = {
-      titre: `${f.societe} recrute${d.postes ? ` : ${pluriel(d.postes, 'poste')}` : ''}${a_ville}`,
-      resume: `${f.date_fait ? `Publié le ${date} sur` : 'Trouvé sur'} ${sup} : « ${citation(couper(d.extrait, 240))} ».`,
-      pourquoi_maintenant: d.contexte ? `${majuscule(couper(d.contexte, 200))}${quand}.` : `Recrutement en cours${quand}.`,
-      comment: `Interlocuteur : le service RH ou la personne qui recrute. Angle : l'intégration des nouvelles recrues (journée d'accueil, moment d'équipe).${d.extrait_verifie ? '' : ' Le robot n\'a pas pu relire la page (fréquent sur les sites d\'offres et LinkedIn) : ouvrir le lien pour confirmer avant d\'appeler.'}`,
-    };
   } else if (f.type === 'recrutement') {
     Object.assign(vars, { offres: d.offres, depuis: dateFR(d.depuis) });
     t = {
@@ -153,8 +161,14 @@ export function rediger(f, { presentation, accroches = {} } = {}) {
       comment: 'Interlocuteur : l\'acheteur public, uniquement par la plateforme indiquée dans l\'avis (questions comprises). Télécharger le dossier de consultation, vérifier les lots, les critères et les pièces demandées, puis répondre avant la date limite.',
     };
   }
-  const cleModele = f.source === 'presse' ? 'presse' : f.source === 'recrutements_web' ? 'recrutement_web' : f.type;
-  const modele = accroches[cleModele] || ACCROCHES[cleModele] || '';
+  let modele;
+  if (f.source === 'opportunites_web') {
+    // Pas d'appel à froid pour un marché public (réponse par la plateforme) ni pour un salon (on y va).
+    modele = (CATEGORIES[d.categorie] || {}).accroche === false ? '' : accroches[`web_${d.categorie}`] || accroches.opportunite || ACCROCHES.opportunite;
+  } else {
+    const cleModele = f.source === 'presse' ? 'presse' : f.type;
+    modele = accroches[cleModele] || ACCROCHES[cleModele] || '';
+  }
   const pe = t.pourquoi_eux || pourquoiEux(f);
   const propre = (x) => (x ? ponctuationPropre(x) : null);
   return {

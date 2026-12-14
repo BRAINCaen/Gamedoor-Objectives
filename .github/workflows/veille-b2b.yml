@@ -1,15 +1,16 @@
 # VEILLE B2B -> CRM Supabase (table crm_signaux, onglet 🎯 Assistant du CRM).
-# Chaque matin du lundi au vendredi : BODACC, BOAMP, presse (Google Actualités), recrutements repérés par la recherche web
-# de Claude (offres publiques, LinkedIn public, presse ; chaque lundi par défaut, plafond 10 €/mois) ; enrichissement par
-# l'Annuaire des entreprises. Code et mode d'emploi : veille-b2b/README.md.
+# Chaque matin du lundi au vendredi : BODACC, BOAMP, presse (Google Actualités), opportunités repérées par la recherche
+# web de Claude (tout ce qui se passe à Caen et dans l'agglomération et permet de proposer nos activités : recrutements,
+# ouvertures, séminaires, congrès, CSE, marchés, salons… ; chaque lundi par défaut, plafond 20 €/mois) ; enrichissement
+# par l'Annuaire des entreprises. Code et mode d'emploi : veille-b2b/README.md.
 #
 # Secrets (Settings -> Secrets and variables -> Actions) :
 #   SUPABASE_URL, SUPABASE_SERVICE_KEY   base du CRM (sans eux : essai, rien n'est écrit)
-#   ANTHROPIC_API_KEY                    recrutements par la recherche web de Claude (sans elle : « non configurée »)
+#   ANTHROPIC_API_KEY                    opportunités par la recherche web de Claude (sans elle : « non configurée »)
 #   FT_CLIENT_ID, FT_CLIENT_SECRET       API France Travail (facultatifs, source éteinte par défaut : pas de compte)
 #
 # Lancement à la main : Actions -> « Veille B2B » -> Run workflow (dry_run = 1 pour un essai sans écriture ;
-# recrutements = 1 pour lancer la recherche des recrutements même si ce n'est pas son jour : payant, dans le plafond).
+# opportunites = 1 pour lancer la recherche des opportunités même si ce n'est pas son jour : payant, dans le plafond).
 # Le dépôt est public : le journal n'affiche que des nombres ; les signaux se lisent dans le CRM.
 
 name: Veille B2B
@@ -21,8 +22,8 @@ on:
         description: "1 = essai : tout lire, ne rien écrire"
         required: false
         default: '0'
-      recrutements:
-        description: "1 = lancer la recherche des recrutements même si ce n'est pas son jour (payant, dans le plafond du mois)"
+      opportunites:
+        description: "1 = lancer la recherche des opportunités même si ce n'est pas son jour (payant, dans le plafond du mois)"
         required: false
         default: '0'
   schedule:
@@ -35,7 +36,7 @@ concurrency:
 jobs:
   veille:
     runs-on: ubuntu-latest
-    timeout-minutes: 35          # la recherche web des recrutements peut prendre plusieurs minutes
+    timeout-minutes: 35          # la recherche web des opportunités peut prendre plusieurs minutes
     steps:
       - uses: actions/checkout@v4
 
@@ -60,5 +61,5 @@ jobs:
           FT_CLIENT_ID:         ${{ secrets.FT_CLIENT_ID }}
           FT_CLIENT_SECRET:     ${{ secrets.FT_CLIENT_SECRET }}
           DRY_RUN: ${{ github.event.inputs.dry_run == '1' && '1' || '0' }}
-          RECRUTEMENTS_MAINTENANT: ${{ github.event.inputs.recrutements == '1' && '1' || '0' }}
+          OPPORTUNITES_MAINTENANT: ${{ github.event.inputs.opportunites == '1' && '1' || '0' }}
         run: node veille.mjs

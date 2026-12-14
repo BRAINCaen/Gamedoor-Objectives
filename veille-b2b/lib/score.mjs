@@ -4,7 +4,11 @@ import { rangTranche, distanceKm, zoneCodePostal } from './entreprise.mjs';
 import { joursEntre } from './util.mjs';
 
 // Pertinence du type de fait pour vendre une activité d'équipe.
-const BASE = { marche_public: 35, recrutement: 25, reprise: 22, demenagement: 22, ouverture: 18, nomination: 15, creation: 12, evenement: 12, autre: 5 };
+// seminaire, cse, congres, concurrence, qvct, changement, partenaire, celebration, ecole, association, agenda :
+// catégories de la recherche web (opportunites_web).
+const BASE = { marche_public: 35, seminaire: 30, cse: 28, congres: 26, recrutement: 25, concurrence: 24, reprise: 22, demenagement: 22,
+  qvct: 22, changement: 20, partenaire: 20, ouverture: 18, celebration: 18, ecole: 16, nomination: 15, creation: 12, evenement: 12,
+  association: 12, agenda: 10, autre: 5 };
 
 export function points_effectif(code) {
   const r = rangTranche(code);
@@ -21,6 +25,8 @@ export function points_distance(fait) {
   const km = distanceKm(fait.coord);
   if (km !== null) return { km, points: km <= 15 ? 20 : km <= 35 ? 14 : km <= 70 ? 8 : km <= 150 ? 3 : 0 };
   const z = zoneCodePostal(fait.code_postal);
+  // Recherche web sans fiche de l'annuaire : la ville écrite dans la source est dans la zone cherchée (Caen la Mer).
+  if (!z && fait.details && fait.details.dans_zone) return { km: null, zone: 'agglo', points: 18 };
   const points = { agglo: 18, calvados: 10, normandie: 3, loin: 0 }[z] ?? (fait.departements && fait.departements.includes('14') ? 10 : 0);
   return { km: null, zone: z, points };
 }
@@ -42,6 +48,11 @@ export function calculerScore(fait, { aujourdhui }) {
   if (fait.type === 'marche_public' && fait.details && fait.details.date_limite) {
     const reste = joursEntre(aujourdhui, fait.details.date_limite);
     d.delai = reste === null ? 0 : reste >= 10 ? 10 : reste >= 5 ? 4 : -10;
+  }
+  // Recherche web : un séminaire, un congrès ou un salon annoncé dans les deux mois.
+  if (fait.details && fait.details.web && fait.details.date_evenement && fait.type !== 'marche_public') {
+    const reste = joursEntre(aujourdhui, fait.details.date_evenement);
+    d.a_venir = reste === null ? 0 : reste <= 60 ? 8 : 3;
   }
   // Déjà connu du CRM.
   if (fait.rapprochement === 'client') d.client = 15;
