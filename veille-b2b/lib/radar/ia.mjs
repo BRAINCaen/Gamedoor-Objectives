@@ -1,4 +1,4 @@
-// Radar team building : recherche web approfondie par Claude (module à part, DÉSACTIVÉ par défaut).
+// Radar team building : recherche web approfondie par Claude (module à part ; sa boucle sert aussi aux recrutements de la veille).
 // Ne tourne que si le secret ANTHROPIC_API_KEY existe ET si le réglage radar.ia_actif vaut true ET si le plafond mensuel
 // (radar.ia_plafond_mensuel_eur, 0 par défaut = jamais) laisse la place d'un passage.
 //
@@ -83,7 +83,7 @@ export function consignes({ aujourdhui, mois, concurrents, urlsConnues = [], ext
 }
 
 /** Paramètres de la requête Messages (exportés pour les tests). */
-export function parametres({ systeme, demande, maxRecherches, effort }) {
+export function parametres({ systeme, demande, maxRecherches, effort, schema = SCHEMA }) {
   return {
     model: MODELE,
     max_tokens: 32000,
@@ -93,7 +93,7 @@ export function parametres({ systeme, demande, maxRecherches, effort }) {
     // Cache automatique : la boucle serveur de la recherche web relit tout le contexte à chaque tour ; mis en cache, ce
     // contexte est relu à 0,20 $ le million de jetons au lieu de 4 $ (écriture : 1,25 x l'entrée).
     cache_control: { type: 'ephemeral' },
-    output_config: { effort, format: { type: 'json_schema', schema: SCHEMA } },
+    output_config: { effort, format: { type: 'json_schema', schema } },
     system: systeme,
     tools: [{
       type: 'web_search_20260318', name: 'web_search', max_uses: maxRecherches,
@@ -142,8 +142,13 @@ export function estimationPassageEur(r) {
   // Hypothèse PRUDENTE (à recaler avec les coûts réels notés dans crm_veille_runs) : chaque recherche fait relire
   // ~30 000 jetons d'entrée (le contexte grossit à chaque tour de la boucle serveur, sans compter le cache) ; 30 000 jetons
   // de sortie (réflexion + JSON). 25 recherches : 25 x (0,01 + 0,12) + 0,60 = 3,85 $.
-  const usd = r.ia_max_recherches * (PRIX_RECHERCHE_USD + (30000 * TARIFS[MODELE].entree) / 1e6) + (30000 * TARIFS[MODELE].sortie) / 1e6;
-  return Math.round(usd * r.ia_taux_usd_eur * 100) / 100;
+  return estimationEur(r.ia_max_recherches, r.ia_taux_usd_eur);
+}
+
+/** Estimation prudente (euros) d'un passage de recherche web : même hypothèse pour le radar et les recrutements. */
+export function estimationEur(maxRecherches, tauxUsdEur) {
+  const usd = maxRecherches * (PRIX_RECHERCHE_USD + (30000 * TARIFS[MODELE].entree) / 1e6) + (30000 * TARIFS[MODELE].sortie) / 1e6;
+  return Math.round(usd * tauxUsdEur * 100) / 100;
 }
 
 /** Texte JSON final : les blocs texte APRÈS le dernier résultat d'outil, mis bout à bout. */
@@ -238,7 +243,15 @@ export async function verifierElements(elements, { concurrents = [], lirePage = 
  */
 export async function rechercher({ client, reglages, aujourdhui, concurrents, urlsConnues = [], maxReprises = 4 }) {
   const { systeme, demande } = consignes({ aujourdhui, mois: reglages.mois, concurrents, urlsConnues, extra: reglages.ia_consignes });
-  let base = parametres({ systeme, demande, maxRecherches: reglages.ia_max_recherches, effort: reglages.ia_effort });
+  return rechercherJson({ client, systeme, demande, schema: SCHEMA, cleListe: 'evenements', maxRecherches: reglages.ia_max_recherches, effort: reglages.ia_effort, maxReprises });
+}
+
+/**
+ * Boucle commune (radar, recrutements de la veille) : recherche web par Claude, réponse JSON au `schema` donné, liste lue
+ * dans json[cleListe]. Rend { elements, cout, stop_reason, modele, requetes, sans_format, erreur? }.
+ */
+export async function rechercherJson({ client, systeme, demande, schema, cleListe, maxRecherches, effort, maxReprises = 4 }) {
+  let base = parametres({ systeme, demande, maxRecherches, effort, schema });
   let messages = [...base.messages];
   const cout = { usd: 0, recherches: 0, entree: 0, sortie: 0 };
   let container = null, message = null, requetes = 0, sansFormat = false;
@@ -252,7 +265,7 @@ export async function rechercher({ client, reglages, aujourdhui, concurrents, ur
       if (requetes === 0 && !sansFormat && e && e.status === 400 && /format|json_schema|output_config/i.test(String(e.message))) {
         sansFormat = true;
         base = { ...base, output_config: { effort: base.output_config.effort },
-          system: `${systeme}\nRéponds uniquement par un objet JSON de la forme suivante (schéma JSON) : ${JSON.stringify(SCHEMA)}` };
+          system: `${systeme}\nRéponds uniquement par un objet JSON de la forme suivante (schéma JSON) : ${JSON.stringify(schema)}` };
         messages = [...base.messages];
         i--; continue;
       }
@@ -271,6 +284,6 @@ export async function rechercher({ client, reglages, aujourdhui, concurrents, ur
   if (message.stop_reason === 'refusal') return { ...res, erreur: `refus du modèle${message.stop_details && message.stop_details.category ? ` (${message.stop_details.category})` : ''}` };
   if (message.stop_reason === 'pause_turn') return { ...res, erreur: 'recherche encore en pause après les reprises autorisées' };
   const json = lireJsonReponse(texteFinal(message));
-  if (!json || !Array.isArray(json.evenements)) return { ...res, erreur: `réponse illisible (stop_reason ${message.stop_reason})` };
-  return { ...res, elements: json.evenements };
+  if (!json || !Array.isArray(json[cleListe])) return { ...res, erreur: `réponse illisible (stop_reason ${message.stop_reason})` };
+  return { ...res, elements: json[cleListe] };
 }

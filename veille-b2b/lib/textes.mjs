@@ -11,6 +11,7 @@ export const ACCROCHES = {
   demenagement: "Bonjour, j'ai vu au BODACC du {date} que {societe} {verbe}{a_ville}. De nouveaux locaux, c'est une belle occasion de réunir l'équipe. {presentation} Puis-je vous présenter ce que nous proposons, en quelques minutes ?",
   nomination: "Bonjour, j'ai vu au BODACC du {date} une évolution dans la direction de {societe}. Un moment d'équipe aide souvent à lancer une nouvelle dynamique. {presentation} Accepteriez-vous un court échange à ce sujet ?",
   recrutement: "Bonjour, j'ai vu que {societe} avait publié {offres} offres d'emploi sur France Travail depuis le {depuis}. Pour bien intégrer de nouvelles recrues, un moment d'équipe fait souvent la différence. {presentation} Pourrions-nous en parler quelques minutes ?",
+  recrutement_web: "Bonjour, j'ai vu que {societe} recrutait{a_ville}{postes_txt}. Pour bien intégrer de nouvelles recrues, un moment d'équipe fait souvent la différence. {presentation} Pourrions-nous en parler quelques minutes ?",
   marche_public: "Bonjour, nous avons pris connaissance de votre consultation « {objet} », publiée au BOAMP le {date}. {presentation} Nous étudions le dossier pour vous adresser une offre par votre plateforme avant le {limite}.",
   presse: "Bonjour, j'ai lu dans {media} du {date} : « {titre} ». {angle} {presentation} Seriez-vous d'accord pour en parler quelques minutes ?",
 };
@@ -62,7 +63,11 @@ function pourquoiEux(f) {
   let taille = '';
   if (f.effectif_code && aDesSalaries(f.effectif_code)) taille = `Effectif : ${libelleTranche(f.effectif_code)}${f.effectif_annee ? ` (INSEE, ${f.effectif_annee})` : ' (INSEE)'}.`;
   else if (f.type !== 'recrutement' && f.siren) taille = 'Effectif salarié non connu à ce jour.';
-  if (f.type === 'recrutement' && f.details) taille = `${pluriel(f.details.offres, 'offre')} pour ${pluriel(f.details.postes, 'poste')}${f.details.metiers && f.details.metiers.length ? ` (${liste(f.details.metiers.slice(0, 4))})` : ''}.${taille ? ` ${taille}` : ''}`;
+  if (f.type === 'recrutement' && f.details && f.details.web) {
+    const m = f.details.metiers && f.details.metiers.length ? liste(f.details.metiers.slice(0, 4)) : '';
+    const p = f.details.postes ? `${pluriel(f.details.postes, 'poste')} à pourvoir${m ? ` (${m})` : ''}.` : m ? `Postes : ${m}.` : '';
+    taille = [p, taille].filter(Boolean).join(' ');
+  } else if (f.type === 'recrutement' && f.details) taille = `${pluriel(f.details.offres, 'offre')} pour ${pluriel(f.details.postes, 'poste')}${f.details.metiers && f.details.metiers.length ? ` (${liste(f.details.metiers.slice(0, 4))})` : ''}.${taille ? ` ${taille}` : ''}`;
   const crm = phraseCrm(f);
   if (!phrase1 && f.societe && f.type !== 'marche_public') phrase1 = `${f.societe}.`;
   return [phrase1, lieu, taille, crm].filter(Boolean).join(' ');
@@ -117,6 +122,16 @@ export function rediger(f, { presentation, accroches = {} } = {}) {
       pourquoi_maintenant: `Modification de l'administration publiée au BODACC le ${date}.`,
       comment: `Interlocuteur : la direction ou les RH${dirig ? ` (dirigeants inscrits à l'Annuaire des entreprises : ${dirig})` : ''}. Angle : une direction qui évolue, un moment de cohésion pour lancer la dynamique.`,
     };
+  } else if (f.source === 'recrutements_web') {
+    const sup = d.support || 'le web';
+    const quand = f.date_fait ? ` (${sup}, ${date})` : ` (${sup})`;
+    vars.postes_txt = d.postes ? ` : ${pluriel(d.postes, 'poste')} à pourvoir` : '';
+    t = {
+      titre: `${f.societe} recrute${d.postes ? ` : ${pluriel(d.postes, 'poste')}` : ''}${a_ville}`,
+      resume: `${f.date_fait ? `Publié le ${date} sur` : 'Trouvé sur'} ${sup} : « ${citation(couper(d.extrait, 240))} ».`,
+      pourquoi_maintenant: d.contexte ? `${majuscule(couper(d.contexte, 200))}${quand}.` : `Recrutement en cours${quand}.`,
+      comment: `Interlocuteur : le service RH ou la personne qui recrute. Angle : l'intégration des nouvelles recrues (journée d'accueil, moment d'équipe).${d.extrait_verifie ? '' : ' Le robot n\'a pas pu relire la page (fréquent sur les sites d\'offres et LinkedIn) : ouvrir le lien pour confirmer avant d\'appeler.'}`,
+    };
   } else if (f.type === 'recrutement') {
     Object.assign(vars, { offres: d.offres, depuis: dateFR(d.depuis) });
     t = {
@@ -138,7 +153,8 @@ export function rediger(f, { presentation, accroches = {} } = {}) {
       comment: 'Interlocuteur : l\'acheteur public, uniquement par la plateforme indiquée dans l\'avis (questions comprises). Télécharger le dossier de consultation, vérifier les lots, les critères et les pièces demandées, puis répondre avant la date limite.',
     };
   }
-  const modele = accroches[f.source === 'presse' ? 'presse' : f.type] || ACCROCHES[f.source === 'presse' ? 'presse' : f.type] || '';
+  const cleModele = f.source === 'presse' ? 'presse' : f.source === 'recrutements_web' ? 'recrutement_web' : f.type;
+  const modele = accroches[cleModele] || ACCROCHES[cleModele] || '';
   const pe = t.pourquoi_eux || pourquoiEux(f);
   const propre = (x) => (x ? ponctuationPropre(x) : null);
   return {

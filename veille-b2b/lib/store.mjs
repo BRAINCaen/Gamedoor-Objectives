@@ -93,12 +93,24 @@ export function creerStore({ sb = null, env = process.env } = {}) {
     await sb.from('crm_veille_runs').update({ status, rapport: rapport || null, message: message || null, finished_at: new Date().toISOString() }).eq('id', id);
   }
 
-  /** Coût IA (euros) des passages du radar depuis le 1er du mois (rapport.robot = radar, rapport.ia.cout_eur). */
-  async function coutIaDuMois(aujourdhui) {
+  /**
+   * Coût IA (euros) d'un robot depuis le 1er du mois : radar = rapport.ia.cout_eur ; veille = coût de la recherche des
+   * recrutements (rapport.sources.recrutements_web.cout_eur). Chaque robot a son propre plafond.
+   */
+  async function coutIaDuMois(aujourdhui, robot = 'radar') {
     const debut = `${String(aujourdhui).slice(0, 7)}-01T00:00:00Z`;
     const { data, error } = await sb.from('crm_veille_runs').select('rapport').gte('started_at', debut);
     if (error) { if (tableAbsente(error)) return 0; throw new Error(`crm_veille_runs : ${error.message}`); }
-    return (data || []).reduce((s, r) => s + ((r.rapport && r.rapport.robot === 'radar' && r.rapport.ia && Number(r.rapport.ia.cout_eur)) || 0), 0);
+    const cout = (rap) => (robot === 'veille' ? rap.sources && rap.sources.recrutements_web && rap.sources.recrutements_web.cout_eur : rap.ia && rap.ia.cout_eur);
+    return (data || []).reduce((s, r) => s + ((r.rapport && r.rapport.robot === robot && Number(cout(r.rapport))) || 0), 0);
+  }
+
+  /** Employeurs déjà signalés par une source depuis une date : donnés à la recherche IA pour qu'elle ne les renvoie pas. */
+  async function societesSignalees(source, depuis, limite = 80) {
+    const { data, error } = await sb.from('crm_signaux').select('societe').eq('source', source).gte('cree_le', `${depuis}T00:00:00Z`)
+      .order('id', { ascending: false }).limit(limite);
+    if (error) return [];
+    return [...new Set((data || []).map((x) => x.societe).filter(Boolean))];
   }
 
   /** Devis perdus (radar) : sociétés, statuts donnés, événement depuis `depuis`. */
@@ -114,5 +126,5 @@ export function creerStore({ sb = null, env = process.env } = {}) {
     return (data || []).map((r) => r.url);
   }
 
-  return { tablesAbsentes, lireReglage, chargerFiches, clesConnues, inserer, debutRun, finRun, coutIaDuMois, lireDevisPerdus, urlsRadar };
+  return { tablesAbsentes, lireReglage, chargerFiches, clesConnues, inserer, debutRun, finRun, coutIaDuMois, societesSignalees, lireDevisPerdus, urlsRadar };
 }

@@ -8,13 +8,20 @@
 
 export const PRESENTATION = 'Chez GAMEDOOR·41, à Mondeville, nous accueillons les équipes des entreprises du Calvados pour des escape games, des quiz et des team buildings.';
 
+// Agences d'intérim, cabinets et service public de l'emploi : jamais un « employeur qui recrute » (France Travail et web).
+export const NOMS_INTERIM = ['ADECCO', 'MANPOWER', 'RANDSTAD', 'SYNERGIE', 'CRIT', 'START PEOPLE', 'PROMAN', 'SAMSIC EMPLOI', 'LEADER INTERIM',
+  'ACTUAL', 'PARTNAIRE', 'TEMPORIS', 'DOMINO RH', 'ERGOS', 'GOJOB', 'STAFFMATCH', 'QAPA', 'SUPPLAY', 'TRIANGLE INTERIM',
+  'INTERIM', 'INTERIMAIRES', 'FRANCE TRAVAIL', 'POLE EMPLOI', 'APEC', 'HAYS', 'PAGE PERSONNEL', 'MICHAEL PAGE', 'EXPECTRA', 'ARTUS'];
+
 export const DEFAUTS_VEILLE = {
   actif: true,
   departements: ['14'],                 // BODACC et France Travail
   // presse = flux RSS de Google Actualités, réservé par Google à un « usage personnel et non commercial » :
   // ALLUMÉE le 14/12/2026 à la demande d'Allan (« je veux tout activer et j'assume »). Un admin peut l'éteindre dans le CRM
   // (Assistant › Veille B2B › ⚙️ Réglages du robot).
-  sources: { bodacc: true, boamp: true, france_travail: true, presse: true },
+  // france_travail = API officielle, qui demande un compte et des clés (FT_CLIENT_ID / FT_CLIENT_SECRET) : Allan n'en veut
+  // pas (14/12/2026). Les recrutements passent par recrutements_web (recherche web de Claude, pages publiques, sans clé).
+  sources: { bodacc: true, boamp: true, france_travail: false, recrutements_web: true, presse: true },
   score_min: 20,                       // un signal sous ce score n'est pas écrit
   max_signaux: 60,                      // au plus N signaux écrits par passage (les meilleurs scores)
   exclure_opposition_prospection: true, // entreprises opposées à la prospection (Annuaire des entreprises) : écartées
@@ -48,9 +55,21 @@ export const DEFAUTS_VEILLE = {
     jours: 14,
     min_offres: 5,                      // signal « recrute » à partir de N offres sur la période
     secteurs_exclus: ['78'],            // 78 = activités liées à l'emploi (intérim)
-    noms_exclus: ['ADECCO', 'MANPOWER', 'RANDSTAD', 'SYNERGIE', 'CRIT', 'START PEOPLE', 'PROMAN', 'SAMSIC EMPLOI', 'LEADER INTERIM',
-      'ACTUAL', 'PARTNAIRE', 'TEMPORIS', 'DOMINO RH', 'ERGOS', 'GOJOB', 'STAFFMATCH', 'QAPA', 'SUPPLAY', 'TRIANGLE INTERIM',
-      'INTERIM', 'INTERIMAIRES', 'FRANCE TRAVAIL', 'POLE EMPLOI', 'APEC', 'HAYS', 'PAGE PERSONNEL', 'MICHAEL PAGE', 'EXPECTRA', 'ARTUS'],
+    noms_exclus: NOMS_INTERIM,
+  },
+  // Recrutements repérés par la recherche web de Claude (offres publiques France Travail / Indeed / HelloWork, LinkedIn
+  // public, pages carrières, presse) : même technique que le radar et que la routine « Prospection B2B » de Synergia.
+  // Payant : il faut le secret ANTHROPIC_API_KEY ; un passage est estimé à 1,81 € au plus (10 recherches).
+  recrutements_web: {
+    frequence: 'lundi',                 // lundi | lundi_jeudi | chaque_matin (lundi à vendredi)
+    plafond_mensuel_eur: 10,            // 0 = coupée ; chaque lundi : 4 ou 5 passages, 9,05 € au plus
+    max_recherches: 10,                 // web_search max_uses par passage
+    jours: 30,                          // recrutements publiés depuis N jours
+    min_postes: 5,                      // nombre de postes écrit dans la source : en dessous, écarté (sans nombre : gardé)
+    effort: 'medium',                   // low | medium | high
+    taux_usd_eur: 0.95,                 // conversion du coût (facturé en dollars)
+    consignes: '',                      // consignes en plus (secteurs, entreprises à viser…)
+    noms_exclus: NOMS_INTERIM,
   },
   presse: {
     jours: 14,

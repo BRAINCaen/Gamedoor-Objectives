@@ -5,7 +5,7 @@
   "private": true,
   "description": "Veille B2B et radar team building du CRM GAMEDOOR·41 : signaux commerciaux tirés de sources publiques gratuites.",
   "scripts": {
-    "test": "node tests/test-veille.mjs && node tests/test-radar.mjs",
+    "test": "node tests/test-veille.mjs && node tests/test-radar.mjs && node tests/test-recrutements.mjs",
     "veille": "node veille.mjs",
     "veille:essai": "node veille.mjs --dry-run",
     "radar": "node radar.mjs",

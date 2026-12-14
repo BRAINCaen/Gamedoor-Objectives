@@ -30,7 +30,7 @@ export function calculerScore(fait, { aujourdhui }) {
   // Taille : tranche d'effectif connue ; à défaut, nombre d'offres d'emploi publiées.
   d.effectif = points_effectif(fait.effectif_code);
   if (fait.type === 'recrutement') {
-    const n = (fait.details && fait.details.offres) || 0;
+    const n = (fait.details && (fait.details.offres || fait.details.postes)) || 0;   // web : nombre de postes écrit, sinon 0
     d.recrues = n >= 20 ? 25 : n >= 10 ? 18 : n >= 5 ? 12 : 6;
   }
   const dist = points_distance(fait);
