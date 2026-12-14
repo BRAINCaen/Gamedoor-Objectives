@@ -89,17 +89,23 @@ export function preparerSignal(fait, { index, aujourdhui, reglages }) {
 export function selectionner(lignes, { score_min, max_signaux, max_presse = Infinity }) {
   const parCle = new Map();
   for (const l of lignes) if (!parCle.has(l.cle) || parCle.get(l.cle).score < l.score) parCle.set(l.cle, l);
-  const tries = [...parCle.values()].sort((a, b) => b.score - a.score || String(b.date_fait).localeCompare(String(a.date_fait)));
-  const gardes = [], sous_score = [], au_dela = [];
+  const tries = [...parCle.values()].sort((a, b) => b.score - a.score || String(b.date_fait).localeCompare(String(a.date_fait))
+    || String(a.cle).localeCompare(String(b.cle)));
+  const gardes = [], sous_score = [], au_dela = [], meme_fait = [];
+  const faits = new Set();
   let presse = 0;
   for (const l of tries) {
     if (l.score < score_min) { sous_score.push(l); continue; }
+    // Presse : le même fait repris par plusieurs médias (même entreprise, même catégorie) ne donne qu'un signal.
+    const fait = l.source === 'presse' && l.societe ? `${normSociete(l.societe)}|${l.type}` : null;
+    if (fait && faits.has(fait)) { meme_fait.push(l); continue; }
     if (l.source === 'presse' && presse >= max_presse) { au_dela.push(l); continue; }
     if (gardes.length >= max_signaux) { au_dela.push(l); continue; }
     if (l.source === 'presse') presse++;
+    if (fait) faits.add(fait);
     gardes.push(l);
   }
-  return { gardes, sous_score, au_dela };
+  return { gardes, sous_score, au_dela, meme_fait };
 }
 
 /** Événements du radar -> lignes de crm_team_buildings, sans doublon (même clé, ou même page pour la même entreprise). */

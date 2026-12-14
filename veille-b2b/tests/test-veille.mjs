@@ -237,6 +237,9 @@ const articles = analyserRss(lire('presse-veille.xml'));
   }
   const perso = rediger(fast, { presentation: R.presentation, accroches: { reprise: 'Bonjour, bravo à {societe}. Votre ville : {inconnue}. À bientôt ?' } });
   verif(perso.accroche === 'Bonjour, bravo à FAST & FRY. À bientôt ?', 'textes : modèle d\'accroche réglable par un admin, phrase à variable inconnue retirée');
+  // Titre réel d'Ouest-France (01/12/2026) qui commence par une citation : pas de « « … » » dans l'accroche.
+  const citee = rediger({ source: 'presse', type: 'recrutement', societe: 'Barrière', date_fait: '2026-12-01', details: { media: 'Ouest-France', trouvee_par: 'nom écrit dans le titre', titre: '« Des conditions d’accueil particulièrement favorables » : à Deauville-Trouville, le groupe Barrière veut recruter 400 saisonniers en 2027' } }, { presentation: R.presentation });
+  verif(!/«\s*«|»\s*»/.test(citee.accroche + citee.pourquoi_maintenant) && citee.accroche.includes('« “Des conditions d’accueil particulièrement favorables” : à Deauville'), 'textes : guillemets du titre cité changés en “ ” (pas de « « … » »)');
   const sansFiche = completerFait(analyserBodacc(parId.A20260239437), null);
   verif(!/salari/.test(rediger(sansFiche, { presentation: R.presentation }).pourquoi_eux.replace('Effectif salarié non connu à ce jour.', '')), 'textes : sans fiche, aucun effectif inventé');
   // Coordonnées du siège utilisées seulement si le siège est à l'adresse du fait.
@@ -250,6 +253,16 @@ const articles = analyserRss(lire('presse-veille.xml'));
   const sel = selectionner([{ cle: 'a', source: 'bodacc', score: 50 }, { cle: 'a', source: 'bodacc', score: 50 }, { cle: 'b', source: 'presse', score: 40 }, { cle: 'c', source: 'presse', score: 30 },
     { cle: 'd', source: 'boamp', score: 10 }, { cle: 'e', source: 'bodacc', score: 45 }], { score_min: 20, max_signaux: 2, max_presse: 1 });
   verif(sel.gardes.map((x) => x.cle).join() === 'a,e' && sel.sous_score.length === 1 && sel.au_dela.length === 2, 'pipeline : sélection (doublons, score minimal, maximum presse, maximum total)');
+  // Le dry-run du 14/12/2026 : Actu.fr et Ouest-France sur le même recrutement du groupe Barrière -> un seul signal.
+  const memeFait = selectionner([
+    { cle: 'presse:of', source: 'presse', type: 'recrutement', societe: 'Barrière', score: 36, date_fait: '2026-12-01' },
+    { cle: 'presse:actu', source: 'presse', type: 'recrutement', societe: 'BARRIERE', score: 36, date_fait: '2026-12-02' },
+    { cle: 'presse:autre', source: 'presse', type: 'ouverture', societe: 'Barrière', score: 30, date_fait: '2026-12-03' },
+    { cle: 'presse:sans', source: 'presse', type: 'autre', societe: null, score: 23, date_fait: '2026-12-06' },
+    { cle: 'presse:sans2', source: 'presse', type: 'autre', societe: null, score: 23, date_fait: '2026-12-06' },
+  ], { score_min: 20, max_signaux: 60 });
+  verif(memeFait.gardes.map((x) => x.cle).join() === 'presse:actu,presse:autre,presse:sans,presse:sans2' && memeFait.meme_fait.map((x) => x.cle).join() === 'presse:of',
+    'pipeline : presse, même fait dans deux médias -> un signal (le plus récent) ; autre catégorie ou entreprise non nommée gardées');
 }
 
 // ------------------------------------------------------------------ store (faux Supabase) et affichage

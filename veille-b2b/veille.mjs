@@ -176,8 +176,9 @@ async function main() {
 
   // Signaux : textes, score, rapprochement, sélection.
   const lignes = tousFaits.map((f) => preparerSignal(f, { index, aujourdhui: AUJ, reglages: r }));
-  const { gardes, sous_score, au_dela } = selectionner(lignes, { score_min: r.score_min, max_signaux: r.max_signaux, max_presse: r.presse.max_articles });
-  rapport.signaux = { prepares: lignes.length, gardes: gardes.length, sous_le_score_min: sous_score.length, au_dela_du_maximum: au_dela.length };
+  const { gardes, sous_score, au_dela, meme_fait } = selectionner(lignes, { score_min: r.score_min, max_signaux: r.max_signaux, max_presse: r.presse.max_articles });
+  rapport.signaux = { prepares: lignes.length, gardes: gardes.length, sous_le_score_min: sous_score.length, au_dela_du_maximum: au_dela.length,
+    meme_fait_dans_un_autre_media: meme_fait.length };
 
   let connues = new Set();
   if (store && tablesOk) connues = await store.clesConnues('crm_signaux', gardes.map((l) => l.cle));

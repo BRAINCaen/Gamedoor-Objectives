@@ -116,7 +116,8 @@ type ou inconnu est ignoré et signalé dans le journal (`rapport.avertissements
   `{presentation}` ; `{verbe}` (déménagement) ; `{offres}`, `{depuis}` (recrutement) ; `{objet}`, `{limite}` (marché public) ;
   `{media}`, `{titre}`, `{angle}` (presse). Une phrase dont une variable est inconnue disparaît.
 - `presse.lieux` : le titre doit nommer un de ces lieux (sauf fiche du CRM citée).
-- `max_signaux` / `presse.max_articles` : au plus N signaux écrits par passage (les meilleurs scores).
+- `max_signaux` / `presse.max_articles` : au plus N signaux écrits par passage (les meilleurs scores). Un même fait repris
+  par plusieurs médias (même entreprise, même catégorie) ne donne qu'un signal.
 
 ### Clé `radar`
 
@@ -176,7 +177,7 @@ Forme (valeurs d'exemple) :
 { "robot": "veille", "date": "2026-12-14", "dry_run": false,
   "sources": { "bodacc": { "statut": "ok", "lus": 227, "retenus": 13, "gardes": 13, "deja_connus": 0, "ecrits": 13, "ecartes": { "opposée à la prospection commerciale": 116 }, "secondes": 36 },
                "france_travail": { "statut": "non configuré" } },
-  "signaux": { "prepares": 17, "gardes": 17, "nouveaux": 17, "ecrits": 17 },
+  "signaux": { "prepares": 18, "gardes": 17, "sous_le_score_min": 0, "au_dela_du_maximum": 0, "meme_fait_dans_un_autre_media": 1, "nouveaux": 17, "ecrits": 17 },
   "crm": { "prospects": 0, "clients": 0 }, "annuaire": { "appels": 150, "erreurs": 0 }, "avertissements": [] }
 ```
 

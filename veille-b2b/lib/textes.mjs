@@ -41,6 +41,9 @@ function dirigeantsTexte(f) {
   return d.length ? liste(d.map((x) => (x.qualite ? `${x.nom} (${x.qualite})` : x.nom))) : null;
 }
 
+/** Texte cité entre « » : ses propres guillemets « » deviennent “ ” (pas de « « … » » dans une accroche). */
+const citation = (s) => String(s || '').replace(/«\s*/g, '“').replace(/\s*»/g, '”');
+
 /** « Caen (14000) » */
 const lieuTexte = (f) => (f.ville ? `${f.ville}${f.code_postal ? ` (${f.code_postal})` : ''}` : null);
 
@@ -76,12 +79,12 @@ export function rediger(f, { presentation, accroches = {} } = {}) {
 
   // La presse d'abord : sa catégorie (ouverture, recrutement, nomination…) ne vient pas du BODACC ni de France Travail.
   if (f.source === 'presse') {
-    Object.assign(vars, { media: d.media || 'la presse', titre: d.titre, angle: ANGLES_PRESSE[f.type] || '' });
+    Object.assign(vars, { media: d.media || 'la presse', titre: citation(d.titre), angle: ANGLES_PRESSE[f.type] || '' });
     t = {
       titre: couper(d.titre, 140),
       resume: `Article${d.media ? ` de ${d.media}` : ''} du ${date}.`,
       pourquoi_eux: [f.societe ? `${f.societe} (${d.trouvee_par}).` : 'Le titre ne nomme pas clairement l\'entreprise : lire l\'article pour l\'identifier.', phraseCrm(f)].filter(Boolean).join(' '),
-      pourquoi_maintenant: `Article paru le ${date}${d.media ? ` dans ${d.media}` : ''} : « ${couper(d.titre, 200)} ».`,
+      pourquoi_maintenant: `Article paru le ${date}${d.media ? ` dans ${d.media}` : ''} : « ${citation(couper(d.titre, 200))} ».`,
       comment: `Lire l'article pour ${f.societe ? 'confirmer le fait et' : ''} trouver le bon interlocuteur (dirigeant, RH ou communication). ${COMMENT_PRESSE[f.type] || ''}`.replace(/\s+/g, ' ').trim(),
     };
   } else if (f.type === 'creation') {
@@ -125,11 +128,11 @@ export function rediger(f, { presentation, accroches = {} } = {}) {
   } else if (f.type === 'marche_public') {
     const limite = d.date_limite ? dateFR(d.date_limite) : null;
     const heure = d.heure_limite ? heureParis(d.heure_limite) : null;
-    Object.assign(vars, { objet: couper(d.objet, 140), limite });
+    Object.assign(vars, { objet: citation(couper(d.objet, 140)), limite });
     t = {
       titre: `Marché public : ${couper(d.objet, 90)}`,
       resume: `${f.societe || 'Acheteur public'} — avis publié au BOAMP le ${date}${limite ? `, réponse avant le ${limite}` : ''}.`,
-      pourquoi_eux: [`Acheteur public : ${f.societe || 'non précisé'}.`, phraseCrm(f), `Objet : « ${couper(d.objet, 300)} ».`, d.procedure ? `${d.procedure}.` : '',
+      pourquoi_eux: [`Acheteur public : ${f.societe || 'non précisé'}.`, phraseCrm(f), `Objet : « ${citation(couper(d.objet, 300))} ».`, d.procedure ? `${d.procedure}.` : '',
         f.departements && f.departements.length ? `Département(s) : ${f.departements.join(', ')}.` : ''].filter(Boolean).join(' '),
       pourquoi_maintenant: `Avis publié au BOAMP le ${date}${limite ? ` ; date limite de réponse : ${limite}${heure ? ` à ${heure}` : ''}` : ''}.`,
       comment: 'Interlocuteur : l\'acheteur public, uniquement par la plateforme indiquée dans l\'avis (questions comprises). Télécharger le dossier de consultation, vérifier les lots, les critères et les pièces demandées, puis répondre avant la date limite.',
