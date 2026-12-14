@@ -39,6 +39,15 @@ fiche de l'entreprise (une seule fois, `[m_…]` / `[n_…]`, au nom du robot : 
 (clé `contacts_hub`) que l'assistant commercial lit pour ne jamais proposer une relance juste après un mail du Hub ou juste avant une
 relance automatique. Journal : des nombres seulement. Une erreur ici ne fait jamais échouer les devis.
 
+**Sens inverse : appels et mails du CRM → Hub (depuis le 14/12/2026)** : `lib/contacts-crm.mjs` calcule, pour chaque devis ouvert ou
+expiré d'une entreprise appelée ou écrite depuis le CRM ces 30 derniers jours (journal `activities`, types `appel` / `email`, hors
+robots ; entreprise retrouvée par son nom normalisé), la date du dernier contact, et l'envoie au Hub (`envoyerContactsCrm`,
+`POST /api/pont/crm-contacts`, même clé que le pont des devis) avec le délai réglé dans le CRM (`crm_reglages.relances.delai_jours`,
+7 par défaut, 0 = règle coupée). Le Hub n'envoie ni rappel, ni « expire bientôt », ni « a expiré » sur ces devis avant la fin du
+délai. Envoyé à la fin de chaque synchro, et tout seul quand un appel ou un mail est noté dans le CRM (`repository_dispatch`
+`contacts-crm` → `node sync.mjs --contacts-seulement` : ni lecture des devis du Hub, ni écriture dans le CRM). Une erreur ici ne
+fait jamais échouer les devis (le Hub garde la liste précédente).
+
 **Salles jouées (depuis le 23/11/2026)** : `lib/activites.mjs` reconnaît les salles dans les produits des devis HONORÉS (Psychiatric,
 Garde à vue = ex-In Prison, Back to the 80's, Backrooms, Buzz Your Brain = le quiz, Escape Box…) et les AJOUTE à `clients.salles_jouees`
 quand elles manquent (rien d'effacé ni de renommé : « IN PRISON » saisi à la main vaut Garde à vue). C'est ce que lisent les filtres

@@ -13,6 +13,7 @@ import { scoreFinal } from './engagement.mjs';
 import { planQuestionnaires, planClientsQuestionnaires, idsDejaNotes, ACTION as ACTION_QUESTIONNAIRE } from './questionnaires.mjs';
 import { fusionnerSalles, morceaux } from './activites.mjs';
 import { planHistorique, resumePourAssistant, idsDejaNotes as idsMailsNotes, ACTION as ACTION_MAIL_HUB, CLE_REGLAGE as CLE_CONTACTS_HUB } from './contacts-hub.mjs';
+import { contactsParDevis, delaiDesReglages, TYPES_CONTACT, JOURS as JOURS_CONTACTS } from './contacts-crm.mjs';
 
 const CHUNK = 500;
 const chunk = (arr, n) => { const o = []; for (let i = 0; i < arr.length; i += n) o.push(arr.slice(i, i + n)); return o; };
@@ -323,5 +324,22 @@ export function makeStore({ source = 'hub', sb: sbFourni = null, parallele = 8 }
     return { ...res, ecrit: true };
   }
 
-  return { chargerDevis, appliquer, debutRun, finRun, questionnaires, apercuSalles, contactsHub };
+  // Appels et mails notés dans le CRM → Hub (14/12/2026, lib/contacts-crm.mjs) : lecture seule ici, l'envoi est fait par sync.mjs.
+  // « expired » reste compté : le Hub peut encore envoyer « votre devis a expiré » dans les 2 jours après l'échéance.
+  async function contactsCrm({ maintenant = Date.now() } = {}) {
+    const depuis = new Date(maintenant - JOURS_CONTACTS * 86400000).toISOString();
+    const activites = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await sb.from('activities').select('action_type,user_email,prospect_nom,created_at').in('action_type', TYPES_CONTACT).gte('created_at', depuis).range(from, from + 999);
+      if (error) throw new Error(`activities (contacts du CRM) : ${error.message}`);
+      activites.push(...(data || [])); if (!data || data.length < 1000) break;
+    }
+    const devis = await fetchAll('devis', 'reference,societe,client_nom,statut');
+    const { data: reg, error } = await sb.from('crm_reglages').select('valeur').eq('cle', 'relances').maybeSingle();
+    if (error && !/does not exist|schema cache/i.test(error.message)) throw new Error(`crm_reglages (relances) : ${error.message}`);
+    const figes = new Set([...STATUTS_FIGES].filter((x) => x !== 'expired'));
+    return { ...contactsParDevis({ devis, activites, figes, maintenant }), delai_jours: delaiDesReglages(reg && reg.valeur) };
+  }
+
+  return { chargerDevis, appliquer, debutRun, finRun, questionnaires, apercuSalles, contactsHub, contactsCrm };
 }

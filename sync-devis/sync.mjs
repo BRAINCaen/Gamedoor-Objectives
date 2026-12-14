@@ -29,6 +29,7 @@ const ARGS = process.argv.slice(2);
 const has = (f) => ARGS.includes(f);
 const val = (nom) => { const a = ARGS.find((x) => x.startsWith(`--${nom}=`)); return a ? a.slice(nom.length + 3) : null; };
 const DRY = has('--dry-run');
+const CONTACTS_SEULEMENT = has('--contacts-seulement');   // déclenché par le CRM quand un appel ou un mail est noté
 const SOURCE = (val('source') || process.env.SYNC_DEVIS_SOURCE || 'hub').toLowerCase() === '4escape' ? '4escape' : 'hub';
 const NOM_SOURCE = SOURCE === 'hub' ? 'Hub' : '4escape';
 const now = new Date();
@@ -221,9 +222,33 @@ function rapport(devis, entreprises, plan, seuils, extra) {
 }
 
 // --------------------------------------------------------------------------
+// Appels et mails notés dans le CRM → Hub (14/12/2026, lib/contacts-crm.mjs) : le Hub ne relance pas automatiquement un devis d'une
+// entreprise contactée depuis le CRM avant le délai réglé dans le CRM. Nombres seulement dans le journal (public).
+// --------------------------------------------------------------------------
+async function envoyerContactsAuHub(store) {
+  if (SOURCE !== 'hub' || !store) return null;
+  const c = await store.contactsCrm();
+  const s = c.stats;
+  log(`Contacts du CRM → Hub : ${s.contacts_notes} appel(s)/mail(s) noté(s) en ${JOURS_CONTACTS_LOG} j · ${s.entreprises_contactees} entreprise(s) · ${s.devis} devis concerné(s) · délai ${c.delai_jours} j${c.delai_jours === 0 ? ' (règle coupée dans le CRM)' : ''}`);
+  if (DRY) { log('   (dry-run : rien envoyé au Hub)'); return { ...s, delai_jours: c.delai_jours, envoye: false }; }
+  const { envoyerContactsCrm } = await import('./lib/hub.mjs');
+  const r = await envoyerContactsCrm({ contacts: c.contacts, delai_jours: c.delai_jours });
+  log(`   Hub : ${r.nombre} devis enregistré(s)${r.ignores ? ` · ${r.ignores} ignoré(s)` : ''} · relances automatiques suspendues ${r.delai_jours} j après le dernier contact.`);
+  return { ...s, delai_jours: c.delai_jours, envoye: true, hub_nombre: r.nombre };
+}
+const JOURS_CONTACTS_LOG = 30;
+
+// --------------------------------------------------------------------------
 // Main
 // --------------------------------------------------------------------------
 (async () => {
+  if (CONTACTS_SEULEMENT) {
+    // Passage léger (bouton du CRM après un appel/mail noté) : ni lecture des devis du Hub ni écriture dans le CRM.
+    const store = await import('./lib/store.mjs').then((m) => m.makeStore({ source: SOURCE }));
+    await envoyerContactsAuHub(store);
+    log('✅ Contacts du CRM envoyés au Hub.');
+    return;
+  }
   const { devis, ignores, questionnaires, contactsHub } = await lireDevis();
   if (!devis.length) throw new Error(`Aucun devis lu (source ${NOM_SOURCE}) — vérifie la source.`);
 
@@ -262,6 +287,7 @@ function rapport(devis, entreprises, plan, seuils, extra) {
     }
     if (questionnaires && store) { try { logQuestionnaires(await store.questionnaires(questionnaires, { ecrire: false })); } catch (e) { log(`⚠️  Questionnaires : ${e.message}`); } }
     if (contactsHub && store) { try { logContacts(await store.contactsHub(contactsHub.liste, { ecrire: false, ok: contactsHub.ok })); } catch (e) { log(`⚠️  Mails du Hub : ${e.message}`); } }
+    if (store) { try { await envoyerContactsAuHub(store); } catch (e) { log(`⚠️  Contacts du CRM : ${e.message}`); } }
     log('\n🧪 DRY-RUN : rien n’a été écrit.'); return;
   }
   if (!store) throw new Error('SUPABASE_URL / SUPABASE_SERVICE_KEY manquants — impossible d’écrire.');
@@ -285,6 +311,9 @@ function rapport(devis, entreprises, plan, seuils, extra) {
       try { res.contacts_hub = await store.contactsHub(contactsHub.liste, { ok: contactsHub.ok }); logContacts(res.contacts_hub); }
       catch (e) { res.contacts_hub = { erreur: e.message }; log(`⚠️  Mails du Hub non écrits : ${e.message}`); }
     }
+    // Contacts du CRM → Hub : une erreur ici ne fait pas échouer les devis (le Hub garde la liste précédente).
+    try { res.contacts_crm = await envoyerContactsAuHub(store); }
+    catch (e) { res.contacts_crm = { erreur: e.message }; log(`⚠️  Contacts du CRM non envoyés au Hub : ${e.message}`); }
     const rapportJSON = {
       origine: SOURCE,
       lus: devis.length, entreprises: entreprises.length, enCours,

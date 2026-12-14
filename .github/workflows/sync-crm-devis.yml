@@ -21,7 +21,7 @@ on:
         required: false
         default: 'hub'
   repository_dispatch:
-    types: [sync-devis]          # déclenché par le bouton du CRM (via Netlify)
+    types: [sync-devis, contacts-crm]   # bouton du CRM (via Netlify) ; contacts-crm : appel/mail noté → Hub (passage léger)
   schedule:
     - cron: '20 4 * * *'         # ~06:20 Paris (été) — filet quotidien
 
@@ -68,7 +68,7 @@ jobs:
           SUPABASE_URL:         ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           SYNC_SOURCE: ${{ github.event_name == 'schedule' && 'cron' || (github.event_name == 'repository_dispatch' && 'bouton' || 'manuel') }}
-        run: node sync.mjs ${{ github.event.inputs.dry_run == '1' && '--dry-run' || '' }}
+        run: node sync.mjs ${{ github.event.inputs.dry_run == '1' && '--dry-run' || '' }} ${{ github.event.action == 'contacts-crm' && '--contacts-seulement' || '' }}
 
       - name: Upload debug on failure
         if: failure() && env.SYNC_DEVIS_SOURCE == '4escape'

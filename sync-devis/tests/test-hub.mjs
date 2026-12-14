@@ -282,4 +282,40 @@ verif([...entS.find((e) => e.societe === 'GAMMA').salles].join() === 'psy', 'seu
 
 function stableInverse(v) { return Array.isArray(v) ? v.map(stableInverse) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().reverse().map((k) => [k, stableInverse(v[k])])) : v; }
 
+// --- Appels et mails notés dans le CRM → Hub (14/12/2026, lib/contacts-crm.mjs) ---
+{
+  const { contactsParDevis, delaiDesReglages } = await import('../lib/contacts-crm.mjs');
+  const { envoyerContactsCrm } = await import('../lib/hub.mjs');
+  const M = Date.parse('2026-12-14T12:00:00Z'), JJ = 86400000;
+  const activites = [
+    { action_type: 'appel', user_email: 'jules@gamedoor41.fr', prospect_nom: 'Acme SAS', created_at: new Date(M - 3 * JJ).toISOString() },
+    { action_type: 'email', user_email: 'jules@gamedoor41.fr', prospect_nom: 'ACME', created_at: new Date(M - JJ).toISOString() },
+    { action_type: 'mail_hub', user_email: 'robot@gamedoor41', prospect_nom: 'Beta', created_at: new Date(M - JJ).toISOString() },
+    { action_type: 'appel', user_email: 'robot@gamedoor41', prospect_nom: 'Gamma', created_at: new Date(M - JJ).toISOString() },
+    { action_type: 'appel', user_email: 'jules@gamedoor41.fr', prospect_nom: 'Delta', created_at: new Date(M - 40 * JJ).toISOString() },
+    { action_type: 'note', user_email: 'jules@gamedoor41.fr', prospect_nom: 'Epsilon', created_at: new Date(M - JJ).toISOString() },
+  ];
+  const devisC = [
+    { reference: 'HD-2026-0001', societe: 'ACME', statut: 'pending' }, { reference: 'HD-2026-0002', societe: 'Acme', statut: 'expired' },
+    { reference: '2026-D0100', societe: 'ACME', statut: 'completed' }, { reference: 'HD-2026-0003', societe: 'Beta', statut: 'pending' },
+    { reference: 'HD-2026-0004', societe: 'Gamma', statut: 'pending' }, { reference: 'HD-2026-0005', societe: 'Delta', statut: 'pending' },
+  ];
+  const figes = new Set(['completed', 'refunded', 'cancelled', 'failed']);
+  const rc = contactsParDevis({ devis: devisC, activites, figes, maintenant: M });
+  verif(JSON.stringify(Object.keys(rc.contacts).sort()) === JSON.stringify(['HD-2026-0001', 'HD-2026-0002']) && rc.contacts['HD-2026-0001'] === new Date(M - JJ).toISOString(),
+    `contacts du CRM → Hub : dernier appel/mail par entreprise (nom normalisé), devis ouverts et expirés seulement ; ni mails du Hub, ni robot, ni plus de 30 j, ni notes (${JSON.stringify(rc)})`);
+  verif(rc.stats.contacts_notes === 2 && rc.stats.entreprises_contactees === 1 && rc.stats.devis === 2, 'contacts du CRM → Hub : compteurs (nombres seulement)');
+  verif(delaiDesReglages(null) === 7 && delaiDesReglages({ delai_jours: 0 }) === 0 && delaiDesReglages({ delai_jours: '10' }) === 10 && delaiDesReglages({ delai_jours: 500 }) === 60 && delaiDesReglages({}) === 7,
+    'délai sans relance : 7 j par défaut, 0 = coupé, réglage du CRM repris');
+  let vuC = null;
+  const fauxC = async (url, opt) => { vuC = { url, opt }; return new Response(JSON.stringify({ ok: true, nombre: 2, ignores: 0, delai_jours: 7 }), { status: 200 }); };
+  const cleC = paire.privateKey.export({ type: 'pkcs8', format: 'pem' });
+  const repC = await envoyerContactsCrm({ contacts: rc.contacts, delai_jours: 7, url: 'https://hub.test/', cle: cleC, fetchImpl: fauxC });
+  const hC = vuC.opt.headers;
+  verif(repC.ok && vuC.url === 'https://hub.test/api/pont/crm-contacts' && JSON.parse(vuC.opt.body).delai_jours === 7 && verify(null, Buffer.from(`${hC['X-Pont-Horodatage']}.${vuC.opt.body}`), paire.publicKey, Buffer.from(hC['X-Pont-Signature'], 'base64')),
+    'contacts du CRM → Hub : POST signé vers /api/pont/crm-contacts');
+  let errC = null, appelsC = 0;
+  await envoyerContactsCrm({ contacts: {}, delai_jours: 7, url: 'https://hub.test', cle: cleC, fetchImpl: async () => { appelsC++; return new Response(JSON.stringify({ erreur: 'Not Found' }), { status: 404 }); } }).catch((e) => { errC = e; });
+  verif(errC && /404/.test(errC.message) && appelsC === 1, 'contacts du CRM → Hub : Hub pas encore à jour (404) → erreur claire, sans nouvel essai');
+}
 console.log(`\n${ok} vérifications réussies, ${ko} en échec`); process.exit(ko ? 1 : 0);

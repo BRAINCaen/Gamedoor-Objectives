@@ -106,6 +106,30 @@ function clePrivee(texte) {
   return createPrivateKey(v.includes('BEGIN') ? v : { key: Buffer.from(v, 'base64'), format: 'der', type: 'pkcs8' });
 }
 
+/**
+ * Envoie au Hub les derniers appels/mails notés dans le CRM par devis (POST /api/pont/crm-contacts, même signature que le pont des
+ * devis ; lib/contacts-crm.mjs). Le Hub ne relance pas automatiquement ces devis avant `delai_jours`. Renvoie la réponse du Hub.
+ */
+export async function envoyerContactsCrm({ contacts, delai_jours, url = process.env.HUB_URL || 'https://synergia-hub.netlify.app', cle = process.env.HUB_PONT_CRM_CLE_PRIVEE, fetchImpl = fetch } = {}) {
+  const k = clePrivee(cle);
+  const point = `${url.replace(/\/+$/, '')}/api/pont/crm-contacts`;
+  const corps = JSON.stringify({ contacts, delai_jours });
+  let derniere;
+  for (let essai = 1; essai <= 3; essai++) {
+    const horodatage = String(Date.now());
+    const signature = sign(null, Buffer.from(`${horodatage}.${corps}`), k).toString('base64');
+    try {
+      const r = await fetchImpl(point, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Pont-Horodatage': horodatage, 'X-Pont-Signature': signature }, body: corps });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok && j.ok) return j;
+      derniere = new Error(`Hub ${r.status} : ${j.erreur || 'réponse inattendue'}`);
+      if ([400, 401, 404, 405, 413].includes(r.status)) break; // inutile d'insister
+    } catch (e) { derniere = e; }
+    if (essai < 3) await new Promise((res) => setTimeout(res, 3000 * essai));
+  }
+  throw derniere;
+}
+
 /** Appelle le pont du Hub (requête signée) et renvoie sa réponse JSON. */
 export async function fetchHub({ url = process.env.HUB_URL || 'https://synergia-hub.netlify.app', cle = process.env.HUB_PONT_CRM_CLE_PRIVEE, fetchImpl = fetch } = {}) {
   const k = clePrivee(cle);
