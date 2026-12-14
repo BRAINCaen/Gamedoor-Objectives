@@ -12,6 +12,7 @@ import { scoreValeur, scorePotentiel } from './score.mjs';
 import { scoreFinal } from './engagement.mjs';
 import { planQuestionnaires, planClientsQuestionnaires, idsDejaNotes, ACTION as ACTION_QUESTIONNAIRE } from './questionnaires.mjs';
 import { fusionnerSalles, morceaux } from './activites.mjs';
+import { planHistorique, resumePourAssistant, idsDejaNotes as idsMailsNotes, ACTION as ACTION_MAIL_HUB, CLE_REGLAGE as CLE_CONTACTS_HUB } from './contacts-hub.mjs';
 
 const CHUNK = 500;
 const chunk = (arr, n) => { const o = []; for (let i = 0; i < arr.length; i += n) o.push(arr.slice(i, i + n)); return o; };
@@ -299,5 +300,28 @@ export function makeStore({ source = 'hub', sb: sbFourni = null, parallele = 8 }
     return { ...res, ecrit: true };
   }
 
-  return { chargerDevis, appliquer, debutRun, finRun, questionnaires, apercuSalles };
+  // Mails du Hub (14/12/2026) : historique « 📧 Hub » sur la fiche (une fois par contact) + résumé par devis pour l'assistant commercial
+  // (crm_reglages, clé contacts_hub), qui ne propose jamais une relance juste après un mail du Hub. Que des nombres dans le rapport.
+  async function contactsHub(liste, { ecrire = true, ok = true } = {}) {
+    const prospects = await fetchAll('prospects', 'id,societe');
+    const deja = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await sb.from('activities').select('description').eq('action_type', ACTION_MAIL_HUB).range(from, from + 999);
+      if (error) throw new Error(`activities (mails du Hub) : ${error.message}`);
+      deja.push(...(data || [])); if (!data || data.length < 1000) break;
+    }
+    const plan = planHistorique(liste, { prospects, dejaNotes: idsMailsNotes(deja) });
+    const resume = resumePourAssistant(liste, { ok });
+    const res = { devis: (liste || []).length, avec_contacts: Object.keys(resume.devis).length, nouvelles: plan.activites.length, deja: plan.deja, sans_fiche: plan.sans_fiche, prevus: plan.prevus, ecrit: false };
+    if (!ecrire) return res;
+    for (const c of chunk(plan.activites, 200)) {
+      const { error } = await sb.from('activities').insert(c);
+      if (error) throw new Error(`activities (mails du Hub) : ${error.message}`);
+    }
+    const { error } = await sb.from('crm_reglages').upsert({ cle: CLE_CONTACTS_HUB, valeur: resume, maj_par: 'Synchro Hub', maj_le: new Date().toISOString() });
+    if (error) throw new Error(`crm_reglages (contacts_hub) : ${error.message}`);
+    return { ...res, ecrit: true };
+  }
+
+  return { chargerDevis, appliquer, debutRun, finRun, questionnaires, apercuSalles, contactsHub };
 }

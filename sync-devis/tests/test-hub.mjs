@@ -246,6 +246,40 @@ verif([...entS.find((e) => e.societe === 'GAMMA').salles].join() === 'psy', 'seu
   const majA = fAvec.ops.find((o) => o[0] === 'update' && o[1] === 'clients');
   verif(ra.colonnes === true && majA && Object.keys(majA[3]).sort().join() === 'avis,questionnaire' && majA[3].questionnaire.id === Q1.id, 'base avec colonnes : case Retours + avis écrits, notes du client intactes');
 }
+// --- Mails déjà envoyés par le Hub et relances automatiques à venir (14/12/2026) : « ne jamais harceler » ---
+{
+  const { devisAvecContacts, planHistorique, resumePourAssistant, idsDejaNotes: idsMails, descriptionContact } = await import('../lib/contacts-hub.mjs');
+  const T = Date.parse('2026-12-14T15:00:00Z');
+  const reponse = { contacts_ok: true, devis: [
+    { reference: 'HD-2026-0030', societe: 'HR PATH', est_societe: true, client_email: 'x@hrpath.fr',
+      contacts: [
+        { id: 'n_h1_1', le: '2026-12-13T09:00:00Z', canal: 'telephone', quoi: 'Relance par téléphone', note: 'attend son CSE', auto: false, par: 'Polar' },
+        { id: 'm_a1', le: '2026-12-12T09:00:00Z', canal: 'email', quoi: 'Devis bientôt expiré', auto: true },
+        { id: 'm_a2', le: '2026-12-16T09:00:00Z', canal: 'email', quoi: 'Rappel', auto: false, par: 'Allan', prevu: true },
+      ],
+      mails_prevus: [{ id: 'p_expired', le: '2026-12-15T23:00:00Z', canal: 'email', quoi: 'Devis expiré', auto: true, prevu: true }] },
+    { reference: 'HD-2026-0031', societe: 'INCONNUE SAS', est_societe: true, contacts: [{ id: 'm_b1', le: '2026-12-10T09:00:00Z', canal: 'email', quoi: 'Devis envoyé', auto: false, par: 'Jules' }], mails_prevus: [] },
+    { reference: 'HD-2026-0032', societe: 'VIDE', contacts: [], mails_prevus: [] },
+    { reference: '2026-D0001', societe: 'ANCIEN' }, // pont plus ancien ou devis non suivi : pas de champ contacts
+  ] };
+  const liste = devisAvecContacts(reponse);
+  verif(liste.length === 3 && !liste.some((d) => d.reference === '2026-D0001'), 'devis sans champ « contacts » ignorés');
+  const prospects = [{ id: 7, societe: 'HR Path' }];
+  const plan = planHistorique(liste, { prospects, dejaNotes: idsMails([{ description: '📧 Hub · … [m_a1]' }]), maintenant: T });
+  verif(plan.activites.length === 1 && plan.activites[0].prospect_id === 7 && plan.activites[0].action_type === 'mail_hub' && plan.activites[0].created_at === '2026-12-13T09:00:00Z',
+    'historique : une seule entrée nouvelle (relance notée), sur la bonne fiche, datée du contact');
+  verif(plan.deja === 1 && plan.prevus === 1 && plan.sans_fiche === 1, `déjà notée sautée, mail prévu jamais écrit dans l’historique, entreprise sans fiche comptée (${JSON.stringify(plan)})`);
+  verif(plan.activites[0].user_email === 'robot@gamedoor41', 'écrit au nom du robot : aucune XP (Synergia ignore robot@)');
+  verif(/^📞 Hub · Relance par téléphone \(par Polar\) · devis HD-2026-0030 · noté le 13\/12\/2026 — attend son CSE \[n_h1_1\]$/.test(plan.activites[0].description), `texte de l’entrée (${plan.activites[0].description})`);
+  verif(planHistorique(liste, { prospects, dejaNotes: idsMails([...plan.activites, { description: '📧 Hub · … [m_a1]' }]), maintenant: T }).activites.length === 0, 'deuxième passage : rien de nouveau (une seule fois par contact)');
+  verif(/^📧 Hub · Devis bientôt expiré \(automatique\) · devis X · envoyé le 12\/12\/2026 \[m_a1\]$/.test(descriptionContact(liste[0].contacts[1], 'X')), 'mail automatique : « automatique », « envoyé le »');
+  const r = resumePourAssistant(liste, { maintenant: T });
+  verif(r.ok === true && Object.keys(r.devis).join() === 'HD-2026-0030,HD-2026-0031', 'résumé : seulement les devis avec des contacts ou des relances à venir');
+  verif(r.devis['HD-2026-0030'].cle === normSociete('HR PATH') && r.devis['HD-2026-0030'].prevus.length === 1 && r.devis['HD-2026-0030'].contacts.length === 3, 'résumé : clé de l’entreprise, contacts et relances à venir');
+  verif(!JSON.stringify(r).includes('hrpath.fr') && !JSON.stringify(r).includes('attend son CSE'), 'résumé : ni adresse ni note (seulement dates, libellés, auteurs)');
+  verif(resumePourAssistant([], { ok: false }).ok === false, 'résumé : lecture du Hub en échec signalée');
+}
+
 function stableInverse(v) { return Array.isArray(v) ? v.map(stableInverse) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().reverse().map((k) => [k, stableInverse(v[k])])) : v; }
 
 console.log(`\n${ok} vérifications réussies, ${ko} en échec`); process.exit(ko ? 1 : 0);

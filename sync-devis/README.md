@@ -32,6 +32,13 @@ de note `⟦Questionnaire⟧…⟦/Questionnaire⟧` = sa dernière réponse (sa
 le droit de publier et où), et une entrée d'historique « Questionnaire » par réponse, une seule fois (`[q_…]`). Réponse sans
 fiche : signalée dans le rapport. Une erreur sur les questionnaires ne fait jamais échouer les devis.
 
+**Mails du Hub (depuis le 14/12/2026, « ne jamais harceler »)** : le pont joint à chaque devis suivi ses `contacts` (mails/SMS partis
+au client, sans adresse ni texte, et relances notées à la main dans la page Devis du Hub) et ses `mails_prevus` (rappel, « expire
+bientôt », « a expiré » que le Hub enverra encore). `lib/contacts-hub.mjs` : une entrée d'historique « 📧 Hub » par contact passé sur la
+fiche de l'entreprise (une seule fois, `[m_…]` / `[n_…]`, au nom du robot : aucune XP), et un résumé par devis dans `crm_reglages`
+(clé `contacts_hub`) que l'assistant commercial lit pour ne jamais proposer une relance juste après un mail du Hub ou juste avant une
+relance automatique. Journal : des nombres seulement. Une erreur ici ne fait jamais échouer les devis.
+
 **Salles jouées (depuis le 23/11/2026)** : `lib/activites.mjs` reconnaît les salles dans les produits des devis HONORÉS (Psychiatric,
 Garde à vue = ex-In Prison, Back to the 80's, Backrooms, Buzz Your Brain = le quiz, Escape Box…) et les AJOUTE à `clients.salles_jouees`
 quand elles manquent (rien d'effacé ni de renommé : « IN PRISON » saisi à la main vaut Garde à vue). C'est ce que lisent les filtres

@@ -48,7 +48,10 @@ async function lireDevis() {
     const { devis, ignores } = transformHub(reponse);
     // Réponses au questionnaire entreprises (23/11/2026), jointes par le pont ; null = Hub plus ancien ou lecture en échec côté Hub.
     const questionnaires = Array.isArray(reponse.questionnaires) ? reponse.questionnaires : null;
-    return { devis, ignores, questionnaires };
+    // Mails déjà envoyés par le Hub et relances automatiques à venir (14/12/2026) ; null = Hub plus ancien.
+    const { devisAvecContacts } = await import('./lib/contacts-hub.mjs');
+    const contactsHub = reponse.contacts_ok === undefined ? null : { liste: devisAvecContacts(reponse), ok: reponse.contacts_ok !== false };
+    return { devis, ignores, questionnaires, contactsHub };
   }
   const i = ARGS.indexOf('--from-files');
   let csv;
@@ -217,7 +220,7 @@ function rapport(devis, entreprises, plan, seuils, extra) {
 // Main
 // --------------------------------------------------------------------------
 (async () => {
-  const { devis, ignores, questionnaires } = await lireDevis();
+  const { devis, ignores, questionnaires, contactsHub } = await lireDevis();
   if (!devis.length) throw new Error(`Aucun devis lu (source ${NOM_SOURCE}) — vérifie la source.`);
 
   // charge l'état connu de Supabase (sauf test pur sans identifiants)
@@ -241,6 +244,10 @@ function rapport(devis, entreprises, plan, seuils, extra) {
 
   const logQuestionnaires = (q) => log(`Questionnaires entreprises : ${q.recus} reçu(s) du Hub · ${q.rattaches} rattaché(s) à une fiche · ${q.nouvelles} nouvelle(s) réponse(s) à l’historique · ${q.fiches} bloc(s) de notes ${q.ecrit ? 'mis à jour' : 'à mettre à jour'} (+ ${q.clients || 0} fiche(s) client${q.colonnes === false ? ', cases Retours/Avis pas encore créées : sql/4_retours_avis.sql' : q.colonnes ? ', cases Retours/Avis' : ''})${q.non_rattaches.length ? ` · ${q.non_rattaches.length} sans fiche : ${q.non_rattaches.slice(0, 10).join(', ')}` : ''}`);
   if (questionnaires === null && SOURCE === 'hub') log('Questionnaires entreprises : non fournis par le Hub (pont plus ancien ou lecture en échec).');
+  // Nombres seulement (journaux publics) : jamais un nom d'entreprise ni le détail d'un mail.
+  const logContacts = (c) => log(`Mails du Hub : ${c.devis} devis suivis · ${c.avec_contacts} avec des mails ou des relances · ${c.nouvelles} nouvelle(s) entrée(s) d'historique ${c.ecrit ? 'écrite(s)' : 'à écrire'} · ${c.deja} déjà notée(s) · ${c.sans_fiche} sans fiche prospect · ${c.prevus} relance(s) automatique(s) à venir`);
+  if (contactsHub === null && SOURCE === 'hub') log('Mails du Hub : non fournis par le Hub (pont plus ancien).');
+  else if (contactsHub && !contactsHub.ok) log('⚠️  Mails du Hub : le Hub n’a pas pu relire sa file d’emails, l’historique de ce passage est incomplet.');
   if (DRY) {
     if (store) {
       try {
@@ -250,6 +257,7 @@ function rapport(devis, entreprises, plan, seuils, extra) {
       } catch (e) { log(`⚠️  Salles : ${e.message}`); }
     }
     if (questionnaires && store) { try { logQuestionnaires(await store.questionnaires(questionnaires, { ecrire: false })); } catch (e) { log(`⚠️  Questionnaires : ${e.message}`); } }
+    if (contactsHub && store) { try { logContacts(await store.contactsHub(contactsHub.liste, { ecrire: false, ok: contactsHub.ok })); } catch (e) { log(`⚠️  Mails du Hub : ${e.message}`); } }
     log('\n🧪 DRY-RUN : rien n’a été écrit.'); return;
   }
   if (!store) throw new Error('SUPABASE_URL / SUPABASE_SERVICE_KEY manquants — impossible d’écrire.');
@@ -267,6 +275,11 @@ function rapport(devis, entreprises, plan, seuils, extra) {
     if (questionnaires) {
       try { res.questionnaires = await store.questionnaires(questionnaires); logQuestionnaires(res.questionnaires); }
       catch (e) { res.questionnaires = { erreur: e.message }; log(`⚠️  Questionnaires non écrits : ${e.message}`); }
+    }
+    // Mails du Hub : après les fiches ; une erreur ici ne fait pas échouer les devis.
+    if (contactsHub) {
+      try { res.contacts_hub = await store.contactsHub(contactsHub.liste, { ok: contactsHub.ok }); logContacts(res.contacts_hub); }
+      catch (e) { res.contacts_hub = { erreur: e.message }; log(`⚠️  Mails du Hub non écrits : ${e.message}`); }
     }
     const rapportJSON = {
       origine: SOURCE,
