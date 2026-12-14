@@ -109,7 +109,8 @@ async function sourceIa({ r, store }) {
     // Coût et recherches : TOTAL des deux passes (c'est ce total que le plafond du mois additionne).
     recherches: total.recherches, jetons_entree: res.cout.entree, jetons_sortie: res.cout.sortie,
     cout_usd: Math.round(total.usd * 100) / 100, cout_eur: Math.round(total.usd * r.ia_taux_usd_eur * 100) / 100,
-    deja_depense_eur: dejaDepense, elements: res.elements.length,
+    // Éléments rendus par les DEUX passes (la ligne « N retenus sur M » du journal compare les mêmes ensembles).
+    deja_depense_eur: dejaDepense, elements: res.elements.length + (li ? li.elements.length : 0),
   });
   if (li) {
     ia.linkedin = {
