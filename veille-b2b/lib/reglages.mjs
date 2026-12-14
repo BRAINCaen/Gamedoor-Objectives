@@ -63,11 +63,15 @@ export const DEFAUTS_VEILLE = {
   // marchés publics, CSE, associations, salons et clubs d'affaires ; avec une idée d'offre sur mesure pour chacun.
   // Même technique que le radar et que la routine « Prospection B2B » de Synergia (demande d'Allan du 14/12/2026 :
   // démarcher avant qu'on nous demande un devis, là où les autres ne regardent pas).
-  // Payant : il faut le secret ANTHROPIC_API_KEY ; un passage est estimé à 3,66 € au plus (25 recherches).
+  // Payant : il faut le secret ANTHROPIC_API_KEY ; un passage est estimé à 6,36 € au plus (25 recherches en 3 passes + 8
+  // recherches LinkedIn) ; le plafond se vérifie sur le coût RÉEL des passages du mois + cette estimation.
   opportunites_web: {
     frequence: 'lundi',                 // lundi | lundi_jeudi | chaque_matin (lundi à vendredi)
-    plafond_mensuel_eur: 20,            // 0 = coupée ; chaque lundi : 4 ou 5 passages, 18,30 € au plus
-    max_recherches: 25,                 // web_search max_uses par passage
+    plafond_mensuel_eur: 20,            // 0 = coupée ; jamais dépassé : un passage ne part que si le coût réel du mois + son estimation y tient
+    max_recherches: 25,                 // web_search max_uses par passage (total, réparti entre les passes)
+    // Recherche découpée en N passes ciblées (1 à 4, familles de catégories : opportunites-web.mjs, FAMILLES) ; 1 = une seule
+    // recherche sur tout. 3 depuis le 14/12/2026 : en une passe, ~6 éléments seulement par passage.
+    passes: 3,
     // Passe LinkedIn en plus (recherche limitée à linkedin.com : nominations, « nous recrutons », emménagements,
     // anniversaires annoncés par les salariés et les entreprises) ; 0 = coupée. ≈ 0,30 à 0,50 € par passage.
     linkedin_recherches: 8,

@@ -25,7 +25,8 @@ import { lireBodacc, analyserBodacc, filtrerBodacc } from './lib/sources/bodacc.
 import { lireBoamp, analyserAvisBoamp, depuisJours } from './lib/sources/boamp.mjs';
 import { franceTravailConfigure, lireFranceTravail, regrouperOffres } from './lib/sources/france-travail.mjs';
 import { lireRss, dedoublonnerArticles, analyserArticle } from './lib/sources/presse.mjs';
-import { CATEGORIES, consignesOpportunites, decisionOpportunites, verifierOpportunites, SCHEMA_OPPORTUNITES } from './lib/sources/opportunites-web.mjs';
+import { CATEGORIES, consignesOpportunites, decisionOpportunites, verifierOpportunites, SCHEMA_OPPORTUNITES, passesOpportunites, volumePasse,
+  fusionnerPasses } from './lib/sources/opportunites-web.mjs';
 import { rechercherJson, coutTotal, DOMAINES_LINKEDIN } from './lib/radar/ia.mjs';
 import { compter, completerFait, preparerSignal, selectionner } from './lib/pipeline.mjs';
 import { afficherRapport, afficherSignaux, enCI } from './lib/affichage.mjs';
@@ -106,9 +107,24 @@ async function sourceOpportunitesWeb({ r, annuaire, store }) {
   const d = decisionOpportunites(ow, { ...opts, dejaDepense });
   if (!d.lancer) return { faits: [], rep: { statut: d.statut, ...(dejaDepense !== null ? { deja_depense_eur: dejaDepense } : {}) } };
   const dejaSignales = await store.faitsSignales(`${AUJ.slice(0, 7)}-01`);
-  const { systeme, demande } = consignesOpportunites({ aujourdhui: AUJ, ow, exclus: ow.noms_exclus, dejaSignales });
   const client = new Anthropic({ timeout: 15 * 60 * 1000, maxRetries: 2 });
-  const res = await rechercherJson({ client, systeme, demande, schema: SCHEMA_OPPORTUNITES, cleListe: 'opportunites', maxRecherches: ow.max_recherches, effort: ow.effort });
+  // Recherche générale découpée en passes ciblées (réglage passes, familles de catégories), l'une après l'autre : une
+  // passe en panne ne fait pas perdre les autres ; si TOUTES tombent avant d'avoir rien facturé, la source est en erreur.
+  const passes = passesOpportunites(ow);
+  const volume = volumePasse(ow, passes.length);
+  const resultats = [];
+  let premiereErreur = null;
+  for (const p of passes) {
+    const c = consignesOpportunites({ aujourdhui: AUJ, ow, exclus: ow.noms_exclus, dejaSignales, ...(passes.length > 1 ? { passe: p, volume } : {}) });
+    try {
+      resultats.push({ p, res: await rechercherJson({ client, systeme: c.systeme, demande: c.demande, schema: SCHEMA_OPPORTUNITES, cleListe: 'opportunites', maxRecherches: p.recherches, effort: ow.effort }) });
+    } catch (e) {
+      premiereErreur = premiereErreur || e;
+      resultats.push({ p, res: { erreur: String(e.message || e).slice(0, 200), cout: { usd: 0, recherches: 0, entree: 0, sortie: 0 }, elements: [], requetes: 0 } });
+    }
+  }
+  if (premiereErreur && resultats.every((x) => !x.res.requetes)) throw premiereErreur;
+  const res = fusionnerPasses(resultats.map((x) => x.res));
   // Passe LinkedIn (requête à part, limitée à linkedin.com) : une panne ici ne fait pas perdre la recherche générale.
   let li = null;
   if (Number(ow.linkedin_recherches) > 0) {
@@ -119,7 +135,7 @@ async function sourceOpportunitesWeb({ r, annuaire, store }) {
     } catch (e) { li = { erreur: String(e.message || e).slice(0, 200), cout: { usd: 0, recherches: 0, entree: 0, sortie: 0 }, elements: [] }; }
   }
   const total = coutTotal(res, li);
-  // Que des nombres : le journal GitHub est public (les noms se lisent dans le CRM). Coût = TOTAL des deux passes
+  // Que des nombres : le journal GitHub est public (les noms se lisent dans le CRM). Coût = TOTAL de toutes les passes
   // (c'est ce total que le plafond du mois additionne).
   const rep = {
     ...(res.erreur ? { statut: `erreur : ${res.erreur}` } : {}),
@@ -128,6 +144,13 @@ async function sourceOpportunitesWeb({ r, annuaire, store }) {
     cout_usd: Math.round(total.usd * 100) / 100, cout_eur: Math.round(total.usd * ow.taux_usd_eur * 100) / 100,
     deja_depense_eur: dejaDepense, lus: res.elements.length + (li ? li.elements.length : 0),
   };
+  if (passes.length > 1) {
+    rep.passes = resultats.map(({ p, res: x }) => ({
+      familles: p.familles, categories: p.categories.length, recherches_max: p.recherches, recherches: x.cout.recherches, requetes: x.requetes,
+      stop_reason: x.stop_reason || null, cout_eur: Math.round(x.cout.usd * ow.taux_usd_eur * 100) / 100, elements: x.elements.length,
+      ...(x.erreur ? { statut: `erreur : ${x.erreur}` } : {}),
+    }));
+  }
   if (li) {
     rep.linkedin = {
       statut: li.erreur ? `erreur : ${li.erreur}` : 'ok', requetes: li.requetes, stop_reason: li.stop_reason, diagnostic: li.diagnostic,

@@ -84,6 +84,94 @@ export const CATEGORIES = {
     comment: 'À mettre dans l\'agenda de Jules : y aller avec des cartes et des bons de réduction, repérer les dirigeants, RH et élus de CSE présents.' },
 };
 
+/**
+ * Familles de catégories, pour découper la recherche en passes ciblées (réglage opportunites_web.passes, 1 à 4 ; 14/12/2026 :
+ * une seule recherche sur les 16 catégories rendait ~6 éléments, Claude survolant chaque piste). Chaque passe ne cherche
+ * que ses catégories, avec sa part des recherches (au prorata du nombre de catégories) et ses pistes.
+ */
+export const FAMILLES = [
+  { cle: 'entreprises', libelle: 'la vie des entreprises', categories: ['recrutement', 'ouverture', 'demenagement', 'nomination'],
+    pistes: 'rubriques « ils recrutent », « ils s\'installent », « nominations », « carnet » de la presse économique et locale ; offres d\'emploi publiques ; pages actualités des entreprises ; annonces d\'inauguration' },
+  { cle: 'reussites', libelle: 'les réussites et les changements', categories: ['changement', 'celebration', 'qvct'],
+    pistes: 'palmarès et trophées d\'entreprises (Normandinamik, Trophées de l\'économie, CCI), labels (Great Place to Work, RSE), levées de fonds, anniversaires d\'entreprises, rachats et fusions dans la presse économique, pages « QVCT » ou « marque employeur »' },
+  { cle: 'evenements', libelle: 'les événements et les lieux', categories: ['congres', 'seminaire', 'agenda', 'partenaire'],
+    pistes: 'agendas du Centre des congrès de Caen, du Parc des expositions, de la CCI Caen Normandie, de l\'université et des clubs d\'entreprises ; annonces de congrès et de conventions ; hôtels d\'affaires, lieux de séminaire et agences événementielles de l\'agglomération' },
+  { cle: 'collectifs', libelle: 'le public, les CSE, les associations et les écoles', categories: ['marche_public', 'cse', 'association', 'ecole', 'concurrence'],
+    pistes: 'plateformes de marchés publics et sites des collectivités (Caen la Mer, Ville de Caen, Département, Région, CHU, université) ; pages des CSE et amicales du personnel ; associations et clubs sportifs ; écoles, IUT et BDE ; fermetures ou ventes d\'activités de loisirs concurrentes' },
+];
+// Passes -> familles regroupées (indices dans FAMILLES).
+const REGROUPEMENTS = { 1: [[0, 1, 2, 3]], 2: [[0, 1], [2, 3]], 3: [[0, 1], [2], [3]], 4: [[0], [1], [2], [3]] };
+
+/**
+ * Passes de la recherche générale : [{ familles, libelle, pistes, categories, recherches }]. Les catégories coupées sont
+ * retirées (une passe vide disparaît) ; les recherches (max_recherches = total du passage) sont réparties au prorata du
+ * nombre de catégories, au moins 1 par passe ; jamais plus de passes que de recherches.
+ */
+export function passesOpportunites(ow) {
+  const actives = categoriesActives(ow);
+  const n = Math.min(4, Math.max(1, Math.round(Number(ow.passes) || 1)));
+  const rangees = new Set(FAMILLES.flatMap((f) => f.categories));
+  let passes = REGROUPEMENTS[n].map((ids) => {
+    const fam = ids.map((i) => FAMILLES[i]);
+    return { familles: fam.map((f) => f.cle).join('+'), libelle: fam.map((f) => f.libelle).join(', '), pistes: fam.map((f) => f.pistes).join(' ; '),
+      categories: fam.flatMap((f) => f.categories).filter((c) => actives.includes(c)) };
+  });
+  // Une catégorie ajoutée plus tard sans famille va dans la dernière passe : jamais oubliée.
+  const orphelines = actives.filter((c) => !rangees.has(c));
+  if (orphelines.length) passes[passes.length - 1].categories.push(...orphelines);
+  passes = passes.filter((p) => p.categories.length);
+  const total = Math.max(0, Math.round(Number(ow.max_recherches) || 0));
+  if (passes.length <= 1 || total <= 1) {
+    // Une seule passe : toutes les catégories allumées, toutes les recherches (comportement d'avant le découpage).
+    return [{ familles: FAMILLES.map((f) => f.cle).join('+'), libelle: null, pistes: null, categories: actives, recherches: total }];
+  }
+  while (passes.length > total) {
+    const [a, b] = passes.splice(-2, 2);
+    passes.push({ familles: `${a.familles}+${b.familles}`, libelle: `${a.libelle}, ${b.libelle}`, pistes: `${a.pistes} ; ${b.pistes}`, categories: [...a.categories, ...b.categories] });
+  }
+  // 1 recherche chacune, puis le reste à la plus forte moyenne (catégories / (recherches + 1)) : proportionnel, somme exacte.
+  const r = passes.map(() => 1);
+  for (let reste = total - passes.length; reste > 0; reste--) {
+    let k = 0;
+    passes.forEach((p, i) => { if (p.categories.length / (r[i] + 1) > passes[k].categories.length / (r[k] + 1)) k = i; });
+    r[k]++;
+  }
+  return passes.map((p, i) => ({ ...p, recherches: r[i] }));
+}
+
+/** Volume demandé à une passe : au plus sa part de max_opportunites ; vise 20 en une passe, 12 par passe découpée. */
+export function volumePasse(ow, nbPasses) {
+  const max = nbPasses > 1 ? Math.max(5, Math.ceil(ow.max_opportunites / nbPasses)) : ow.max_opportunites;
+  return { max, vise: Math.min(max, nbPasses > 1 ? 12 : 20) };
+}
+
+/**
+ * Résultats des passes (rechercherJson) -> un seul résultat de la même forme : éléments mis bout à bout, coûts, requêtes et
+ * diagnostics additionnés. `erreur` seulement si TOUTES les passes sont en erreur (sinon le détail est par passe).
+ */
+export function fusionnerPasses(liste) {
+  const t = { elements: [], cout: { usd: 0, recherches: 0, entree: 0, sortie: 0 }, modele: null, requetes: 0, ages: {},
+    diagnostic: { resultats_web: 0, recherches_vides: 0, erreurs_recherche: {}, blocs_outil: 0, requetes_web: [], texte_car: 0 } };
+  const arrets = [];
+  for (const r of liste) {
+    t.elements.push(...(r.elements || []));
+    for (const k of Object.keys(t.cout)) t.cout[k] += (r.cout && r.cout[k]) || 0;
+    t.modele = t.modele || r.modele || null;
+    t.requetes += r.requetes || 0;
+    Object.assign(t.ages, r.ages || {});
+    if (r.stop_reason && !arrets.includes(r.stop_reason)) arrets.push(r.stop_reason);
+    const d = r.diagnostic;
+    if (d) {
+      for (const k of ['resultats_web', 'recherches_vides', 'blocs_outil', 'texte_car']) t.diagnostic[k] += d[k] || 0;
+      for (const [k, n] of Object.entries(d.erreurs_recherche || {})) t.diagnostic.erreurs_recherche[k] = (t.diagnostic.erreurs_recherche[k] || 0) + n;
+      t.diagnostic.requetes_web.push(...(d.requetes_web || []));
+    }
+  }
+  t.stop_reason = arrets.join(' / ') || null;
+  if (liste.length && liste.every((r) => r.erreur)) t.erreur = liste[0].erreur;
+  return t;
+}
+
 export const TYPES_SOURCE_WEB = ['offre_emploi', 'linkedin', 'site_entreprise', 'presse', 'site_public', 'reseau_social', 'autre'];
 
 export const SCHEMA_OPPORTUNITES = {
@@ -139,8 +227,9 @@ export function saison(iso) {
   return 'juin-août : fêtes d\'été, journées du personnel, séminaires de rentrée à préparer';
 }
 
-export function consignesOpportunites({ aujourdhui, ow, exclus = [], dejaSignales = [], linkedin = false }) {
-  const actives = categoriesActives(ow);
+// `passe` (recherche découpée, voir passesOpportunites) : { categories, libelle, pistes } + volumePasse ; absente = tout chercher.
+export function consignesOpportunites({ aujourdhui, ow, exclus = [], dejaSignales = [], linkedin = false, passe = null, volume = null }) {
+  const actives = passe ? categoriesActives(ow).filter((c) => passe.categories.includes(c)) : categoriesActives(ow);
   const systeme = [
     'Tu fais de la veille commerciale pour GAMEDOOR·41, à Mondeville, aux portes de Caen (Calvados, Normandie) : escape games (5 salles jouables en même temps, game masters comédiens), quiz sur un vrai plateau télé et team buildings, pour les entreprises, les CSE, les collectivités, les associations et les écoles.',
     'Ta mission : repérer TOUT ce qui se passe à Caen et dans son agglomération (puis dans le reste du Calvados) et qui donne une bonne raison de leur proposer une activité d\'équipe MAINTENANT.',
@@ -162,12 +251,14 @@ export function consignesOpportunites({ aujourdhui, ow, exclus = [], dejaSignale
     ...(linkedin ? [REGLES_LINKEDIN] : []),
   ].join('\n');
   const depuis = ajouterJours(aujourdhui, -ow.jours);
-  const vise = Math.min(linkedin ? 10 : 20, ow.max_opportunites);
+  const max = volume ? volume.max : ow.max_opportunites;
+  const vise = volume ? volume.vise : Math.min(linkedin ? 10 : 20, ow.max_opportunites);
   const demande = [
     `Nous sommes le ${aujourdhui}. Cherche ce qui a été publié depuis le ${depuis}, et les événements à venir.`,
     `Zone, dans cet ordre : ${ow.zone.join(', ')} ; puis le reste du Calvados ; la Normandie seulement pour les gros comptes ayant un site dans la zone.`,
     'Ce qu\'on cherche (catégorie : définition) :',
     ...actives.map((c) => `- ${c} : ${CATEGORIES[c].cherche}${c === 'recrutement' ? ` — au moins ${ow.min_postes} postes, ou un plan de recrutement annoncé` : ''}.`),
+    passe && passe.libelle ? `Cette recherche couvre SEULEMENT ces ${actives.length} catégories (${passe.libelle}) ; les autres sont cherchées à part : consacre-leur TOUTES tes recherches, en allant plus loin que les grands titres. Pistes en plus : ${passe.pistes}.` : '',
     linkedin
       ? 'Où chercher : UNIQUEMENT LinkedIn (recherche limitée à linkedin.com). Idées de recherches, une piste par recherche : « heureux d\'annoncer » nouveau poste Caen ; « nous recrutons » Caen ; « nouveaux locaux » ou « nous emménageons » Caen ; inauguration Caen ; « fête ses 10 ans » ou anniversaire entreprise Calvados ; trophée ou lauréat Calvados ; salon ou congrès Caen ; CSE Caen ; « marque employeur » Normandie ; séminaire annoncé Caen.'
       : 'Où chercher : presse économique et locale (Le Journal des entreprises Normandie, Normandinamik, Ouest-France Calvados, Actu.fr / Liberté Caen, Tendance Ouest, ici Normandie, Paris-Normandie, Les Échos), publications LinkedIn publiques d\'entreprises et de dirigeants, sites et pages actualités des entreprises, offres d\'emploi publiques (France Travail, Indeed, HelloWork, Welcome to the Jungle, LinkedIn Jobs), sites des collectivités et des marchés publics (Caen la Mer, Ville de Caen, Département du Calvados, Région Normandie, CHU de Caen, Université de Caen, marches-publics.gouv.fr, centraledesmarches.com), agenda de la CCI Caen Normandie et des clubs d\'entreprises, pages publiques des CSE et des associations.',
@@ -177,14 +268,15 @@ export function consignesOpportunites({ aujourdhui, ow, exclus = [], dejaSignale
     ow.idees === false ? 'Laisse « idee » vide.' : 'Pour chaque élément, donne dans « idee » une idée d\'offre sur mesure que nos concurrents n\'auraient pas eue (ex. un quiz sur l\'histoire de l\'entreprise pour ses 20 ans, un escape game d\'intégration pour la nouvelle promotion).',
     ow.consignes ? `Consignes de l'équipe : ${ow.consignes}` : '',
     'Méthode : utilise TOUTES tes recherches, chacune sur une piste différente (catégorie × commune × type de source) ; couvre chaque catégorie au moins une fois avant d\'approfondir ; ouvre les pages de liste (rubriques « nominations », « ils recrutent », « ils s\'installent », agendas, palmarès) plutôt que de t\'arrêter à leur titre.',
-    `Vise au moins ${vise} éléments, au plus ${ow.max_opportunites}, les plus prometteurs d'abord. Réponds uniquement par l'objet JSON demandé.`,
+    `Vise au moins ${vise} éléments, au plus ${max}, les plus prometteurs d'abord. Réponds uniquement par l'objet JSON demandé.`,
   ].filter(Boolean).join('\n');
   return { systeme, demande };
 }
 
 /** Estimation prudente d'un passage (euros), pour le plafond. */
-// Passe LinkedIn (linkedin_recherches, 0 = coupée) : requête à part, estimée de la même façon et ajoutée.
-export const estimationOpportunitesEur = (ow) => Math.round((estimationEur(ow.max_recherches, ow.taux_usd_eur)
+// Une estimation par requête (passes découpées : chacune paie sa part fixe de sortie) ; passe LinkedIn (linkedin_recherches,
+// 0 = coupée) : requête à part, estimée de la même façon et ajoutée.
+export const estimationOpportunitesEur = (ow) => Math.round((passesOpportunites(ow).reduce((s, p) => s + estimationEur(p.recherches, ow.taux_usd_eur), 0)
   + (Number(ow.linkedin_recherches) > 0 ? estimationEur(ow.linkedin_recherches, ow.taux_usd_eur) : 0)) * 100) / 100;
 
 /**

@@ -3,7 +3,8 @@
 //   node tests/test-opportunites.mjs
 import { DEFAUTS_VEILLE, NOMS_INTERIM, CONCURRENTS, fusionnerReglages } from '../lib/reglages.mjs';
 import { CATEGORIES, consignesOpportunites, decisionOpportunites, estimationOpportunitesEur, verifierOpportunites, supportWeb,
-  SCHEMA_OPPORTUNITES, FREQUENCES, jourSemaine, categoriesActives, saison } from '../lib/sources/opportunites-web.mjs';
+  SCHEMA_OPPORTUNITES, FREQUENCES, jourSemaine, categoriesActives, saison, FAMILLES, passesOpportunites, volumePasse, fusionnerPasses } from '../lib/sources/opportunites-web.mjs';
+import { afficherRapport } from '../lib/affichage.mjs';
 import { parametres, rechercherJson, diagnostiquer } from '../lib/radar/ia.mjs';
 import { ligneDiagnostic } from '../lib/affichage.mjs';
 import { completerFait, preparerSignal, selectionner } from '../lib/pipeline.mjs';
@@ -21,17 +22,19 @@ const TOUTES = Object.keys(CATEGORIES);
 // ------------------------------------------------------------------ réglages et budget
 {
   verif(R.sources.opportunites_web === true && R.sources.france_travail === false && !('recrutements_web' in R.sources), 'réglages : opportunités par le web allumées, API France Travail éteinte (pas de compte)');
-  verif(OW.frequence === 'lundi' && OW.plafond_mensuel_eur === 20 && OW.max_recherches === 25 && OW.min_postes === 5 && OW.jours === 30 && OW.idees === true,
-    'réglages : chaque lundi, 20 €/mois, 25 recherches, 5 postes, 30 jours, idées d\'offre');
+  verif(OW.frequence === 'lundi' && OW.plafond_mensuel_eur === 20 && OW.max_recherches === 25 && OW.passes === 3 && OW.min_postes === 5 && OW.jours === 30 && OW.idees === true,
+    'réglages : chaque lundi, 20 €/mois, 25 recherches en 3 passes, 5 postes, 30 jours, idées d\'offre');
   verif(TOUTES.length === 16 && TOUTES.every((c) => OW.categories[c] === true) && categoriesActives(OW).length === 16, `réglages : les ${TOUTES.length} catégories allumées`);
   verif(['qvct', 'congres', 'ecole', 'partenaire', 'concurrence'].every((c) => TOUTES.includes(c)), 'catégories : pistes que les autres ne regardent pas (QVCT, congrès, écoles, partenaires, concurrent qui ferme)');
   verif(OW.zone[0] === 'Caen' && OW.zone[1] === 'Mondeville' && OW.zone.includes('Hérouville-Saint-Clair') && OW.zone.length >= 30, 'réglages : zone = Caen la Mer, Caen et Mondeville d\'abord');
   verif(OW.noms_exclus.join() === NOMS_INTERIM.join(), 'réglages : mêmes agences d\'intérim écartées que France Travail');
+  const unePasse = estimationOpportunitesEur({ ...OW, passes: 1, linkedin_recherches: 0 });
+  verif(unePasse === 3.66, `budget : en une seule passe sans LinkedIn, un passage estimé à 3,66 € au plus, comme avant le découpage (${unePasse})`);
   const sansLi = estimationOpportunitesEur({ ...OW, linkedin_recherches: 0 });
-  verif(sansLi === 3.66, `budget : sans LinkedIn, un passage estimé à 3,66 € au plus (${sansLi})`);
-  verif(5 * sansLi <= OW.plafond_mensuel_eur, 'budget : sans LinkedIn, un mois à 5 lundis tient sous le plafond de 20 €');
+  verif(sansLi === 4.8, `budget : 3 passes sans LinkedIn = 4,80 € au plus (même total de recherches, une part fixe de plus par passe) (${sansLi})`);
   const est = estimationOpportunitesEur(OW);
-  verif(OW.linkedin_recherches === 8 && est === 5.22, `budget : avec la passe LinkedIn (8 recherches), un passage estimé à 5,22 € au plus (${est})`);
+  verif(OW.linkedin_recherches === 8 && est === 6.36, `budget : 3 passes + LinkedIn (8 recherches), un passage estimé à 6,36 € au plus (${est})`);
+  verif(3 * est <= OW.plafond_mensuel_eur && estimationOpportunitesEur({ ...OW, passes: 4 }) === 6.93, 'budget : 3 passages au plus cher estimé tiennent sous 20 € ; 4 passes = 6,93 €');
   const f = fusionnerReglages(DEFAUTS_VEILLE, { opportunites_web: { frequence: 'lundi_jeudi', categories: { cse: false }, zone: ['Caen', 'Ifs'] } });
   const fo = f.reglages.opportunites_web;
   verif(fo.frequence === 'lundi_jeudi' && fo.max_recherches === 25 && fo.categories.cse === false && fo.categories.agenda === true && fo.zone.join() === 'Caen,Ifs' && !f.avertissements.length,
@@ -54,10 +57,10 @@ const TOUTES = Object.keys(CATEGORIES);
   verif(!decisionOpportunites(OW, { ...base, essai: true }).lancer && decisionOpportunites(OW, { ...base, essai: true, avecIa: true }).lancer, 'décision : un essai ne paie rien sauf --avec-ia');
   verif(!decisionOpportunites(OW, { ...base, base: false, dejaDepense: null }).lancer, 'décision : sans la base, pas de lancement (coût du mois invérifiable)');
   const OW0 = { ...OW, linkedin_recherches: 0 };
-  verif(decisionOpportunites(OW0, { ...base, dejaDepense: 16.34 }).lancer, 'décision : 16,34 € déjà dépensés + 3,66 € = 20 € -> lancée');
-  verif(decisionOpportunites(OW, { ...base, dejaDepense: 14.78 }).lancer && !decisionOpportunites(OW, { ...base, dejaDepense: 14.79 }).lancer,
-    'décision : avec LinkedIn, 14,78 € + 5,22 € = 20 € -> lancée ; un centime de plus -> non (le plafond n\'est jamais dépassé)');
-  const plein = decisionOpportunites(OW0, { ...base, dejaDepense: 16.35 });
+  verif(decisionOpportunites(OW0, { ...base, dejaDepense: 15.2 }).lancer, 'décision : 15,20 € déjà dépensés + 4,80 € = 20 € -> lancée');
+  verif(decisionOpportunites(OW, { ...base, dejaDepense: 13.64 }).lancer && !decisionOpportunites(OW, { ...base, dejaDepense: 13.65 }).lancer,
+    'décision : avec LinkedIn, 13,64 € + 6,36 € = 20 € -> lancée ; un centime de plus -> non (le plafond n\'est jamais dépassé)');
+  const plein = decisionOpportunites(OW0, { ...base, dejaDepense: 15.21 });
   verif(!plein.lancer && /plafond mensuel \(20 €\)/.test(plein.statut), 'décision : plafond atteint -> non lancée');
 }
 
@@ -86,6 +89,55 @@ const TOUTES = Object.keys(CATEGORIES);
     'requête : schéma des opportunités, effort élevé (5-6 éléments seulement en moyen), 25 recherches web, Claude Opus 5.5');
   const it = SCHEMA_OPPORTUNITES.properties.opportunites.items;
   verif(it.required.length === Object.keys(it.properties).length && it.properties.categorie.enum.length === 16 && it.additionalProperties === false, 'schéma : tous les champs requis, 16 catégories');
+}
+
+// ------------------------------------------------------------------ recherche découpée en passes ciblées
+{
+  const toutes = FAMILLES.flatMap((f) => f.categories);
+  verif(toutes.length === TOUTES.length && new Set(toutes).size === TOUTES.length && TOUTES.every((c) => toutes.includes(c)), 'familles : chaque catégorie dans UNE famille, aucune oubliée');
+  const somme = (ps) => ps.reduce((s, p) => s + p.recherches, 0);
+  const p3 = passesOpportunites(OW);
+  verif(p3.length === 3 && p3.map((p) => p.familles).join() === 'entreprises+reussites,evenements,collectifs' && somme(p3) === 25 && p3.every((p) => p.recherches >= 1),
+    `passes : 3 par défaut, 25 recherches réparties (${p3.map((p) => `${p.familles} ${p.categories.length}c/${p.recherches}r`).join(' | ')})`);
+  verif(p3.map((p) => p.recherches).join() === '11,6,8' && p3.flatMap((p) => p.categories).length === 16, 'passes : au prorata des catégories (7 -> 11, 4 -> 6, 5 -> 8), les 16 catégories couvertes une fois');
+  verif(p3.every((p) => p.libelle && p.pistes), 'passes : chaque passe a son libellé et ses pistes');
+  const p1 = passesOpportunites({ ...OW, passes: 1 });
+  verif(p1.length === 1 && p1[0].categories.length === 16 && p1[0].recherches === 25 && p1[0].libelle === null, 'passes : 1 = une seule recherche sur tout, comme avant');
+  const p4 = passesOpportunites({ ...OW, passes: 4 });
+  verif(p4.length === 4 && somme(p4) === 25, `passes : 4 familles séparées, 25 recherches (${p4.map((p) => p.recherches).join(',')})`);
+  verif(passesOpportunites({ ...OW, passes: 0 }).length === 1 && passesOpportunites({ ...OW, passes: 'x' }).length === 1 && passesOpportunites({ ...OW, passes: 9 }).length === 4,
+    'passes : valeur absurde ramenée entre 1 et 4');
+  const sansEvt = passesOpportunites({ ...OW, categories: { ...OW.categories, congres: false, seminaire: false, agenda: false, partenaire: false } });
+  verif(sansEvt.length === 2 && somme(sansEvt) === 25 && !sansEvt.some((p) => p.familles === 'evenements'), 'passes : une famille entièrement coupée disparaît, ses recherches vont aux autres');
+  const deux = passesOpportunites({ ...OW, max_recherches: 2 });
+  verif(deux.length === 2 && somme(deux) === 2 && deux.flatMap((p) => p.categories).length === 16, 'passes : jamais plus de passes que de recherches (regroupées, rien d\'oublié)');
+  verif(passesOpportunites({ ...OW, max_recherches: 1 }).length === 1, 'passes : 1 recherche = 1 passe');
+  verif(JSON.stringify(volumePasse(OW, 1)) === '{"max":40,"vise":20}' && JSON.stringify(volumePasse(OW, 3)) === '{"max":14,"vise":12}'
+    && JSON.stringify(volumePasse(OW, 4)) === '{"max":10,"vise":10}' && JSON.stringify(volumePasse({ ...OW, max_opportunites: 8 }, 3)) === '{"max":5,"vise":5}',
+    'volume : 20 visés en une passe, 12 par passe découpée, au plus la part de max_opportunites');
+  const ref = consignesOpportunites({ aujourdhui: AUJ, ow: OW, exclus: OW.noms_exclus });
+  const c = consignesOpportunites({ aujourdhui: AUJ, ow: OW, exclus: OW.noms_exclus, passe: p3[1], volume: volumePasse(OW, 3) });
+  verif(['congres', 'seminaire', 'agenda', 'partenaire'].every((k) => c.demande.includes(`- ${k} : `)) && !c.demande.includes('- recrutement : ') && !c.demande.includes('- cse : '),
+    'consignes d\'une passe : ses catégories seulement');
+  verif(c.demande.includes('couvre SEULEMENT ces 4 catégories (les événements et les lieux)') && c.demande.includes('Centre des congrès de Caen') && c.demande.includes('Vise au moins 12 éléments, au plus 14'),
+    'consignes d\'une passe : annoncée comme partielle, avec ses pistes et son volume');
+  verif(c.systeme === ref.systeme && !ref.demande.includes('SEULEMENT'), 'consignes d\'une passe : mêmes règles absolues que la recherche unique ; sans découpage, rien ne change');
+  const coupee = consignesOpportunites({ aujourdhui: AUJ, ow: { ...OW, categories: { ...OW.categories, agenda: false } }, passe: p3[1], volume: volumePasse(OW, 3) });
+  verif(!coupee.demande.includes('- agenda : ') && coupee.demande.includes('ces 3 catégories'), 'consignes d\'une passe : une catégorie coupée n\'est pas demandée');
+  const dg = (n) => ({ resultats_web: n, recherches_vides: 1, erreurs_recherche: { too_many_requests: 1 }, blocs_outil: n, requetes_web: [`q${n}`], texte_car: 10 });
+  const f = fusionnerPasses([
+    { elements: [{ a: 1 }], cout: { usd: 1, recherches: 5, entree: 100, sortie: 10 }, modele: 'claude-opus-5-5', requetes: 1, stop_reason: 'end_turn', diagnostic: dg(3), ages: { u1: '2026-12-01' } },
+    { elements: [{ b: 1 }, { c: 1 }], cout: { usd: 0.5, recherches: 3, entree: 50, sortie: 5 }, modele: 'claude-opus-5-5', requetes: 2, stop_reason: 'pause_turn', diagnostic: dg(4), ages: { u2: '2026-12-02' } },
+    { erreur: 'panne', elements: [], cout: { usd: 0, recherches: 0, entree: 0, sortie: 0 }, requetes: 0 },
+  ]);
+  verif(f.elements.length === 3 && f.cout.usd === 1.5 && f.cout.recherches === 8 && f.requetes === 3 && f.stop_reason === 'end_turn / pause_turn' && !f.erreur
+    && f.diagnostic.resultats_web === 7 && f.diagnostic.erreurs_recherche.too_many_requests === 2 && f.diagnostic.requetes_web.length === 2 && f.diagnostic.texte_car === 20 && Object.keys(f.ages).length === 2,
+    'fusion des passes : éléments, coûts, requêtes, diagnostics additionnés ; une passe en panne ne met pas la source en erreur');
+  verif(fusionnerPasses([{ erreur: 'a', elements: [], cout: {} }, { erreur: 'b', elements: [], cout: {} }]).erreur === 'a', 'fusion des passes : toutes en panne -> erreur');
+  const lignes = [];
+  afficherRapport({ robot: 'veille', date: AUJ, sources: { opportunites_web: { statut: 'ok', retenus: 3, cout_eur: 2, cout_usd: 2.1, recherches: 20,
+    passes: [{ familles: 'evenements', categories: 4, recherches_max: 6, recherches: 6, requetes: 1, stop_reason: 'end_turn', cout_eur: 0.5, elements: 7 }] } } }, (x) => lignes.push(x));
+  verif(lignes.some((l) => /passe evenements \(4 catégories\) : ok · 7 rendus · coût 0.5 € \(6\/6 recherches, fin end_turn\)/.test(l)), 'journal : une ligne par passe, en nombres');
 }
 
 // ------------------------------------------------------------------ boucle avec un client SIMULÉ

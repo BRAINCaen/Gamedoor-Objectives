@@ -38,6 +38,9 @@ export function afficherRapport(rapport, log = console.log) {
   for (const [nom, s] of Object.entries(rapport.sources || {})) {
     log(ligneSource(nom, s));
     if (s.cout_eur !== undefined) log(`  ${''.padEnd(15)} coût ${s.cout_eur} € (${s.cout_usd} $, ${s.recherches} recherches) · ${ligneDiagnostic(s)}`);
+    for (const p of s.passes || []) {
+      log(`  ${''.padEnd(15)} passe ${p.familles} (${p.categories} catégories) : ${p.statut || 'ok'} · ${p.elements} rendus · coût ${p.cout_eur} € (${p.recherches}/${p.recherches_max} recherches, fin ${p.stop_reason || '?'})`);
+    }
     ligneLinkedin(s.linkedin, log);
     const e = Object.entries(s.ecartes || {}).sort((a, b) => b[1] - a[1]);
     if (e.length) log(`  ${''.padEnd(15)} écartés : ${e.map(([r, n]) => `${r} (${n})`).join(' ; ')}`);

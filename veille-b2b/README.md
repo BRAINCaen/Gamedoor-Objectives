@@ -118,8 +118,8 @@ type ou inconnu est ignoré et signalé dans le journal (`rapport.avertissements
   },
   "boamp": { "jours": 14, "departements": ["14", "50", "61", "27", "76"], "mots_cles": ["…"], "mots_exclus": ["…"] },
   "france_travail": { "jours": 14, "min_offres": 5, "secteurs_exclus": ["78"], "noms_exclus": ["ADECCO", "…"] },
-  "opportunites_web": { "frequence": "lundi", "plafond_mensuel_eur": 20, "max_recherches": 25, "max_opportunites": 40, "jours": 30,
-    "min_postes": 5, "effort": "medium", "taux_usd_eur": 0.95, "consignes": "", "idees": true,
+  "opportunites_web": { "frequence": "lundi", "plafond_mensuel_eur": 20, "max_recherches": 25, "passes": 3, "max_opportunites": 40, "jours": 30,
+    "min_postes": 5, "effort": "high", "taux_usd_eur": 0.95, "consignes": "", "idees": true,
     "zone": ["Caen", "Mondeville", "…"], "categories": { "recrutement": true, "cse": true, "…": true }, "noms_exclus": ["ADECCO", "…"] },
   "presse": { "jours": 14, "max_articles": 10, "requetes": ["Caen entreprise inauguration", "…"], "mots_exclus": ["…"], "lieux": ["Calvados", "Caen", "…"] }
 }
@@ -224,8 +224,16 @@ pour démarcher avant qu'on nous demande un devis, là où les autres ne regarde
 (`lib/sources/opportunites-web.mjs` : entreprise, catégorie, fait, ville, postes ÉCRITS sinon 0, date annoncée, URL,
 extrait mot pour mot, date de publication, type de source, idée d'offre), effort `high` (en `medium` : 5-6 éléments seulement), **25 recherches** par passage, plus une passe
 LinkedIn de **8 recherches** (`opportunites_web.linkedin_recherches`, 0 = coupée ; nominations, « nous recrutons »,
-emménagements, anniversaires annoncés sur LinkedIn). Estimation prudente : 5,22 € par passage (3,66 € sans LinkedIn) ;
-le plafond du mois n'est jamais dépassé.
+emménagements, anniversaires annoncés sur LinkedIn). Estimation prudente : 6,36 € par passage (4,80 € sans LinkedIn ;
+3,66 € en une seule passe sans LinkedIn) ; le plafond du mois n'est jamais dépassé.
+
+**Recherche découpée** (14/12/2026 : une seule recherche sur les 16 catégories rendait ~6 éléments, Claude survolant
+chaque piste) : réglage `opportunites_web.passes` (1 à 4, défaut **3**). Les catégories sont rangées en 4 familles
+(`FAMILLES` : vie des entreprises, réussites et changements, événements et lieux, public/CSE/associations/écoles) ; avec
+3 passes : « entreprises + réussites » (7 catégories, 11 recherches), « événements » (4, 6) et « collectifs » (5, 8).
+Les 25 recherches sont réparties au prorata des catégories allumées ; chaque passe ne demande que ses catégories, avec ses
+pistes, vise 12 éléments (au plus sa part de `max_opportunites`) et garde les mêmes règles absolues. Une passe en panne ne
+fait pas perdre les autres ; le journal donne une ligne par passe (nombres seulement). `passes = 1` = comportement d'avant.
 
 Catégories (reprises de la routine « Prospection B2B » de Synergia, plus des pistes que les autres ne regardent pas) :
 `recrutement`, `ouverture`, `demenagement`, `nomination`, `changement` (fusion, rachat), `celebration` (anniversaire,
@@ -237,14 +245,18 @@ la plateforme), `agenda` (on y va) et `concurrence` ; l'opposition au démarchag
 
 Elle ne tourne que si : secret `ANTHROPIC_API_KEY`, source allumée, au moins une catégorie, **c'est son jour**
 (`frequence`, ou bouton `opportunites = 1` / `--opportunites-maintenant`), et coût du mois
-(`rapport.sources.opportunites_web.cout_eur` des passages de la veille) + 3,66 € ≤ `plafond_mensuel_eur`.
+(`rapport.sources.opportunites_web.cout_eur` des passages de la veille, coût RÉEL) + l'estimation prudente d'un passage
+(6,36 € par défaut) ≤ `plafond_mensuel_eur`.
 Plafond **séparé** de celui du radar.
 
-| Fréquence | Passages par mois | Au plus (estimation prudente, 3,66 €) |
+Le coût réel d'un passage (≈ 1 à 1,50 € constatés en une passe le 14/12/2026 ; découpé en 3 : voir le journal) est bien
+en dessous de l'estimation prudente : le tableau ci-dessous est le pire cas, le plafond coupe avant.
+
+| Fréquence | Passages par mois | Pire cas (6,36 € par passage) |
 |---|---|---|
-| chaque lundi (défaut) | 4 ou 5 | 18,30 € (plafond 20 €) |
-| lundi et jeudi | 8 à 10 | 36,60 € (monter le plafond à 40 €) |
-| chaque matin | 21 à 23 | 84,18 € (monter le plafond à 85 €) |
+| chaque lundi (défaut) | 4 ou 5 | plafond 20 € (≈ 3 passages au pire cas ; 4-5 au coût constaté) |
+| lundi et jeudi | 8 à 10 | monter le plafond à 30-40 € |
+| chaque matin | 21 à 23 | monter le plafond à 70-85 € |
 
 Les faits déjà signalés ce mois-ci (toutes sources, « entreprise — type ») sont donnés à Claude pour qu'il ne les renvoie
 pas. L'idée d'offre est une suggestion de Claude, affichée comme telle dans « Comment l'aborder ». Réglages dans le CRM :
