@@ -71,7 +71,7 @@ export const DEFAUTS_VEILLE = {
     max_opportunites: 40,               // au plus N éléments demandés à Claude par passage
     jours: 30,                          // publiées depuis N jours (sauf une date annoncée encore à venir)
     min_postes: 5,                      // recrutement : nombre de postes écrit dans la source ; en dessous, écarté (sans nombre : gardé)
-    effort: 'medium',                   // low | medium | high
+    effort: 'high',                     // low | medium | high — « high » depuis le 14/12/2026 : en « medium », Claude rendait 5-6 éléments pour ~230 résultats web
     taux_usd_eur: 0.95,                 // conversion du coût (facturé en dollars)
     consignes: '',                      // consignes en plus (secteurs, entreprises à viser…)
     idees: true,                        // une idée d'offre sur mesure par opportunité (suggestion de Claude, affichée comme telle)

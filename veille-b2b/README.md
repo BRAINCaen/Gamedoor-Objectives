@@ -173,8 +173,13 @@ Elle ne tourne que si **les trois** sont vrais : secret `ANTHROPIC_API_KEY`, `ra
 Modèle `claude-opus-5-5`, outil serveur `web_search_20260318` (`max_uses` = `ia_max_recherches`), sortie structurée
 (JSON : société, ville, date + précision, lieu, activité, participants, URL, extrait mot pour mot), cache automatique.
 Chaque élément rendu est contrôlé : URL et extrait obligatoires ; la page est relue et l'extrait comme le nom de
-l'entreprise doivent y figurer. Page illisible (LinkedIn demande souvent une connexion) : gardé avec
-`donnees.extrait_verifie = false`. Jamais GAMEDOOR·41 ni un concurrent comme société.
+l'entreprise doivent y figurer (l'extrait en entier, ou 60 % de ses morceaux de 5 mots : extrait recollé avec « … »).
+Page illisible (LinkedIn demande souvent une connexion) ou servie autrement au robot (bandeau de cookies, page
+anti-robot : ni l'entreprise ni le quart des mots de l'extrait, `donnees.page_differente`) : gardé avec
+`donnees.extrait_verifie = false`. Une page qui nomme l'entreprise sans la phrase reste un rejet. Jamais GAMEDOOR·41
+ni un concurrent comme société. Consignes (14/12/2026) : du volume (« vise au moins 20 éléments »), petits faits
+gardés, un élément par entreprise citée, pages références des prestataires comptées ; avant, Claude rendait 1 à 6
+éléments pour ~230 résultats web.
 
 Coût réel de chaque passage dans le journal (`rapport.ia` : `cout_usd`, `cout_eur`, `recherches`, jetons).
 
@@ -199,7 +204,7 @@ Demande d'Allan : chercher TOUT ce qui se passe à Caen et dans l'agglomération
 pour démarcher avant qu'on nous demande un devis, là où les autres ne regardent pas. Même module que le radar (boucle
 `rechercherJson` de `lib/radar/ia.mjs`, mêmes contrôles sur la page), consignes et schéma propres
 (`lib/sources/opportunites-web.mjs` : entreprise, catégorie, fait, ville, postes ÉCRITS sinon 0, date annoncée, URL,
-extrait mot pour mot, date de publication, type de source, idée d'offre), effort `medium`, **25 recherches** par passage.
+extrait mot pour mot, date de publication, type de source, idée d'offre), effort `high` (en `medium` : 5-6 éléments seulement), **25 recherches** par passage.
 
 Catégories (reprises de la routine « Prospection B2B » de Synergia, plus des pistes que les autres ne regardent pas) :
 `recrutement`, `ouverture`, `demenagement`, `nomination`, `changement` (fusion, rachat), `celebration` (anniversaire,

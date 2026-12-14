@@ -291,7 +291,7 @@ export async function verifierOpportunites(elements, { ow, aujourdhui, concurren
       activite: null,
       details: { web: true, categorie, fait, postes, date_evenement: dateEvt, ...(categorie === 'marche_public' && dateEvt ? { date_limite: dateEvt } : {}),
         support, type_source, extrait, extrait_verifie: !!v.lue, idee, dans_zone: dansZone(x.ville) },
-      donnees: { trouve_par: 'recherche web (Claude)', categorie, fait, idee, type_source, support, extrait, extrait_verifie: !!v.lue, page_lue: !!v.lue,
+      donnees: { trouve_par: 'recherche web (Claude)', categorie, fait, idee, type_source, support, extrait, extrait_verifie: !!v.lue, page_lue: !!v.lue, ...(v.autre ? { page_differente: true } : {}),
         postes, date_evenement: dateEvt, date_publication: datePub },
     });
   }

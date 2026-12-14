@@ -8,8 +8,9 @@
 // Coût réel calculé depuis `usage` : jetons (tarifs ci-dessous) + recherches web à 10 $ les 1 000.
 //
 // Garde-fous contre l'invention : chaque élément doit avoir une URL et un extrait ; la page est relue par le robot
-// (simple GET) et l'extrait doit s'y trouver MOT POUR MOT, ainsi que le nom de l'entreprise. Page illisible (LinkedIn
-// demande souvent une connexion) : l'élément est gardé avec donnees.extrait_verifie = false.
+// (simple GET) et l'extrait doit s'y trouver (en entier, ou 60 % de ses morceaux de 5 mots), ainsi que le nom de
+// l'entreprise. Page illisible (LinkedIn demande souvent une connexion) ou servie autrement au robot (bandeau de cookies,
+// page anti-robot : ni l'entreprise ni le quart des mots de l'extrait) : gardé avec donnees.extrait_verifie = false.
 import { texteNormal, decoderEntites, normSociete, empreinte, isoJour } from '../util.mjs';
 import { appeler } from '../http.mjs';
 import { datePrecision, estNous } from './commun.mjs';
@@ -179,7 +180,16 @@ export function texteDePage(html) {
     .replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ');
 }
 
-/** Relit la page : { lue, extraitTrouve, societeTrouvee }. lirePage(url) -> texte HTML ou lève une erreur. */
+/**
+ * Relit la page : { lue, extraitTrouve, societeTrouvee, autre? }. lirePage(url) -> texte HTML ou lève une erreur.
+ * - Extrait retrouvé : en entier, OU au moins 60 % de ses morceaux de 5 mots (extrait recollé avec « … », coupé
+ *   autrement, une phrase en plus ou en moins).
+ * - Page « autre » (14/12/2026 : 10 rejets sur 19 au radar) : lisible, mais ni l'entreprise ni le quart des mots
+ *   significatifs de l'extrait n'y sont. Ce n'est pas la page que Claude a lue (bandeau de cookies, page anti-robot servie
+ *   à GitHub, contenu chargé en JavaScript) : traitée comme illisible, donc gardée « à confirmer » (extrait_verifie =
+ *   false), comme une page LinkedIn. Une page qui nomme l'entreprise ou parle du même sujet avec d'autres phrases reste
+ *   un rejet (« extrait introuvable »).
+ */
 export async function verifierSurPage(ev, lirePage) {
   let html;
   try { html = await lirePage(ev.url); } catch { return { lue: false }; }
@@ -188,7 +198,19 @@ export async function verifierSurPage(ev, lirePage) {
   const extrait = texteNormal(ev.extrait);
   const morceau = extrait.length > 220 ? extrait.slice(0, 220).replace(/\s\S*$/, '') : extrait;
   const soc = texteNormal(ev.societe);
-  return { lue: true, extraitTrouve: !!morceau && page.includes(morceau), societeTrouvee: !!soc && page.includes(soc) };
+  const societeTrouvee = !!soc && page.includes(soc);
+  const mots = extrait.split(' ').filter(Boolean).slice(0, 80);
+  let extraitTrouve = !!morceau && page.includes(morceau);
+  if (!extraitTrouve && mots.length >= 8) {
+    const bouts = [];
+    for (let i = 0; i + 5 <= mots.length; i++) bouts.push(mots.slice(i, i + 5).join(' '));
+    extraitTrouve = bouts.filter((b) => page.includes(` ${b} `)).length / bouts.length >= 0.6;
+  }
+  if (!extraitTrouve && !societeTrouvee) {
+    const sens = [...new Set(mots.filter((m) => m.length >= 4))];
+    if (sens.length >= 3 && sens.filter((m) => page.includes(` ${m} `)).length / sens.length < 0.25) return { lue: false, autre: true };
+  }
+  return { lue: true, extraitTrouve, societeTrouvee };
 }
 
 export const lirePageWeb = async (url) => {
@@ -238,7 +260,7 @@ export async function verifierElements(elements, { concurrents = [], lirePage = 
       chez_concurrent: !!(x.lieu && concurrents.some((c) => normSociete(x.lieu).includes(normSociete(c.nom)))),
       participants: Number.isInteger(x.participants) && x.participants > 0 ? x.participants : null,
       url, extrait, date_publication: isoJour(x.date_publication) || null,
-      donnees: { trouve_par: 'recherche web (Claude)', extrait_verifie: v.lue ? true : false, page_lue: !!v.lue },
+      donnees: { trouve_par: 'recherche web (Claude)', extrait_verifie: v.lue ? true : false, page_lue: !!v.lue, ...(v.autre ? { page_differente: true } : {}) },
     });
   }
   return { evenements, rejets };

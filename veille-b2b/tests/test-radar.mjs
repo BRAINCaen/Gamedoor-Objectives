@@ -155,11 +155,20 @@ const SOURCES_TB = ['presse', 'boamp', 'devis_perdu', 'linkedin', 'site_entrepri
     'https://www.bowling-de-caen.fr/references': page('<p>Merci aux équipes de <b>Legallais</b> pour leur soirée de fin d&#039;année : 42 joueurs, 6 pistes !</p>'),
     'https://www.exemple-entreprise.fr/actus': page('<p>Notre séminaire annuel s’est tenu à Deauville en mars.</p>'),
     'https://www.exemple-entreprise.fr/autre': page('<p>Quelque chose de tout à fait différent sur ACME Industrie.</p>'),
+    'https://www.presse.test/cookies': page('<p>Nous utilisons des cookies pour mesurer l’audience. Accepter et continuer, ou refuser et paramétrer vos choix.</p>'),
+    'https://www.presse.test/article': page('<p>Les salariés de Normandie Logistique ont passé la journée à Ouistreham. Au programme : char à voile, puis un dîner au bord de la mer pour fêter les dix ans de la société.</p>'),
   };
   const lirePage = async (url) => { if (pages[url]) return pages[url]; throw new Error('connexion demandée'); };
   const v = await verifierSurPage({ url: 'https://www.bowling-de-caen.fr/references', extrait: 'Merci aux équipes de Legallais pour leur soirée de fin d’année', societe: 'LEGALLAIS' }, lirePage);
   verif(v.lue && v.extraitTrouve && v.societeTrouvee, 'IA : extrait retrouvé sur la page (casse, accents, apostrophes et balises ignorés)');
   verif((await verifierSurPage({ url: 'https://www.linkedin.com/posts/x', extrait: 'abc', societe: 'X' }, lirePage)).lue === false, 'IA : page illisible (connexion LinkedIn) signalée');
+  const recolle = await verifierSurPage({ url: 'https://www.presse.test/article', societe: 'Normandie Logistique',
+    extrait: 'Les salariés de Normandie Logistique ont passé la journée à Ouistreham … puis un dîner au bord de la mer pour fêter les dix ans de la société' }, lirePage);
+  verif(recolle.lue && recolle.extraitTrouve && recolle.societeTrouvee, 'IA : extrait recollé avec « … » retrouvé (60 % des morceaux de 5 mots)');
+  const mur = await verifierSurPage({ url: 'https://www.presse.test/cookies', societe: 'Normandie Logistique', extrait: 'Les salariés de Normandie Logistique ont passé la journée à Ouistreham' }, lirePage);
+  verif(mur.lue === false && mur.autre === true, 'IA : bandeau de cookies servi au robot = page autre, traitée comme illisible');
+  const invente = await verifierSurPage({ url: 'https://www.presse.test/article', societe: 'Normandie Logistique', extrait: 'Normandie Logistique a organisé un escape game géant pour ses 300 salariés' }, lirePage);
+  verif(invente.lue === true && !invente.extraitTrouve, 'IA : phrase inventée sur une vraie page qui nomme l’entreprise = toujours introuvable');
   const el = (x) => ({ societe: 'Legallais', ville: 'Caen', date: '2025-12', precision: 'mois', lieu: 'Bowling de Caen', activite: 'bowling', participants: 42,
     url: 'https://www.bowling-de-caen.fr/references', extrait: 'Merci aux équipes de Legallais pour leur soirée de fin d\'année', date_publication: '2025-12-20', type_source: 'site_entreprise', ...x });
   const elements = [

@@ -72,8 +72,8 @@ const TOUTES = Object.keys(CATEGORIES);
     && consignesOpportunites({ aujourdhui: AUJ, ow: { ...OW, max_opportunites: 8 } }).demande.includes('Vise au moins 8 éléments, au plus 8'), 'consignes : volume demandé (petits faits, plusieurs par page, toutes les recherches, objectif réglable)');
   verif(/idée d'offre sur mesure/.test(demande) && consignesOpportunites({ aujourdhui: AUJ, ow: { ...OW, idees: false } }).demande.includes('Laisse « idee » vide.'), 'consignes : idées d\'offre, coupables par un admin');
   const p = parametres({ systeme, demande, maxRecherches: OW.max_recherches, effort: OW.effort, schema: SCHEMA_OPPORTUNITES });
-  verif(p.output_config.format.schema === SCHEMA_OPPORTUNITES && p.output_config.effort === 'medium' && p.tools[0].type === 'web_search_20260318' && p.tools[0].max_uses === 25 && p.model === 'claude-opus-5-5',
-    'requête : schéma des opportunités, effort moyen, 25 recherches web, Claude Opus 5.5');
+  verif(p.output_config.format.schema === SCHEMA_OPPORTUNITES && p.output_config.effort === 'high' && p.tools[0].type === 'web_search_20260318' && p.tools[0].max_uses === 25 && p.model === 'claude-opus-5-5',
+    'requête : schéma des opportunités, effort élevé (5-6 éléments seulement en moyen), 25 recherches web, Claude Opus 5.5');
   const it = SCHEMA_OPPORTUNITES.properties.opportunites.items;
   verif(it.required.length === Object.keys(it.properties).length && it.properties.categorie.enum.length === 16 && it.additionalProperties === false, 'schéma : tous les champs requis, 16 catégories');
 }
