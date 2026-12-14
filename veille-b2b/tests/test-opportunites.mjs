@@ -67,6 +67,9 @@ const TOUTES = Object.keys(CATEGORIES);
   verif(demande.includes('depuis le 2026-11-14') && demande.includes('au moins 5 postes') && demande.includes('Zone, dans cet ordre : Caen, Mondeville'), 'consignes : période de 30 jours, 5 postes, zone');
   verif(['Journal des entreprises', 'LinkedIn', 'Indeed', 'Caen la Mer', 'marches-publics.gouv.fr', 'CCI Caen Normandie', 'Stade Malherbe'].every((x) => demande.includes(x)), 'consignes : presse, LinkedIn, offres, collectivités, marchés, CCI, clubs de partenaires');
   verif(demande.includes('ADECCO') && demande.includes('Entreprise Déjà Vue — recrutement') && demande.includes('Viser la logistique.') && /novembre-janvier/.test(demande), 'consignes : exclusions, déjà signalés, consignes de l\'équipe, saison');
+  verif(/VOLUME/.test(systeme) && /un élément par entreprise ou organisation citée/.test(systeme) && !/Si tu ne trouves rien de fiable/.test(systeme)
+    && demande.includes(`Vise au moins 20 éléments, au plus ${OW.max_opportunites}`) && /TOUTES tes recherches/.test(demande)
+    && consignesOpportunites({ aujourdhui: AUJ, ow: { ...OW, max_opportunites: 8 } }).demande.includes('Vise au moins 8 éléments, au plus 8'), 'consignes : volume demandé (petits faits, plusieurs par page, toutes les recherches, objectif réglable)');
   verif(/idée d'offre sur mesure/.test(demande) && consignesOpportunites({ aujourdhui: AUJ, ow: { ...OW, idees: false } }).demande.includes('Laisse « idee » vide.'), 'consignes : idées d\'offre, coupables par un admin');
   const p = parametres({ systeme, demande, maxRecherches: OW.max_recherches, effort: OW.effort, schema: SCHEMA_OPPORTUNITES });
   verif(p.output_config.format.schema === SCHEMA_OPPORTUNITES && p.output_config.effort === 'medium' && p.tools[0].type === 'web_search_20260318' && p.tools[0].max_uses === 25 && p.model === 'claude-opus-5-5',

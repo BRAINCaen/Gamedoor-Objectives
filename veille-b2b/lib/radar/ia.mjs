@@ -61,23 +61,30 @@ export const SCHEMA = {
 export function consignes({ aujourdhui, mois, concurrents, urlsConnues = [], extra = '' }) {
   const systeme = [
     'Tu fais de la veille commerciale pour GAMEDOOR·41, qui propose escape games, quiz et team buildings à Mondeville, près de Caen (Calvados, Normandie).',
-    'Ta mission : trouver des entreprises et organisations du secteur (Caen, Calvados, Normandie) qui ont organisé un team building, un séminaire, une sortie d\'équipe, une soirée d\'entreprise ou un arbre de Noël, avec OÙ, QUAND et la page qui le prouve.',
+    'Ta mission : trouver le PLUS POSSIBLE d\'entreprises et d\'organisations du secteur (Caen, Calvados, Normandie) qui ont organisé une activité d\'équipe — team building, séminaire, convention, sortie d\'équipe ou de CSE, soirée d\'entreprise ou de fin d\'année, arbre de Noël, journée d\'intégration, olympiades, rallye, challenge inter-entreprises — avec la page qui le prouve, et où et quand si la page le dit.',
+    // 14/12/2026 : un passage avait rendu 1 élément pour 237 résultats web lus : la consigne bridait Claude.
+    'Ce qu\'on attend : du VOLUME, chaque élément prouvé par une page. Ce n\'est pas à toi de trier : l\'équipe trie.',
+    '- Une page « références », « ils nous ont fait confiance » ou « nos clients » d\'un prestataire (escape game, lieu de séminaire, hôtel, traiteur, agence événementielle, base de loisirs) compte : un élément par client entreprise nommé, avec en extrait le passage de la page qui le nomme, recopié tel quel ; date vide si la page n\'en donne pas.',
+    '- Une même publication ou un même article peut donner plusieurs éléments (une entreprise par élément).',
+    '- Il manque la date, le lieu ou le nombre de participants ? Garde l\'élément si la page nomme bien l\'organisation et l\'activité ; laisse vides les champs que la page ne donne pas.',
     'Règles absolues :',
     '- N\'inclus un élément que si tu as trouvé une page qui le dit explicitement. Pas de page, pas d\'élément.',
     '- « extrait » est une phrase copiée mot pour mot de la page (sans la reformuler ni la traduire). Elle sera comparée au texte de la page.',
     '- N\'invente ni ne déduis jamais un nom d\'entreprise, une date, un lieu ou un nombre de participants : laisse vide (ou 0) ce que la page ne dit pas.',
     '- « societe » est l\'entreprise qui a fait l\'activité, jamais le prestataire qui l\'a organisée. Ignore GAMEDOOR·41, BRAIN et Buzz Your Brain (c\'est nous).',
     '- Ignore les particuliers, les enterrements de vie de garçon ou de jeune fille, les anniversaires et les sorties scolaires.',
-    '- Si tu ne trouves rien de fiable, rends une liste vide.',
+    '- Une liste courte n\'est acceptable qu\'après avoir réellement utilisé toutes tes recherches ; une liste vide, seulement si aucune page ne parle de la zone.',
   ].join('\n');
   const depuis = new Date(`${aujourdhui}T12:00:00Z`); depuis.setUTCMonth(depuis.getUTCMonth() - mois);
   const demande = [
     `Nous sommes le ${aujourdhui}. Cherche les activités d'équipe d'entreprises du secteur de Caen, du Calvados et de la Normandie entre le ${depuis.toISOString().slice(0, 10)} et aujourd'hui.`,
     'Où chercher : publications LinkedIn publiques d\'entreprises et de salariés (« merci à toute l\'équipe pour ce team building… »), pages et actualités d\'entreprises, pages « références » ou « ils nous ont fait confiance » et publications des prestataires concurrents, presse locale (Ouest-France, Actu.fr / Liberté Caen, Tendance Ouest, ici Normandie…).',
     `Prestataires concurrents à passer en revue (leurs pages références et publications nomment souvent leurs clients entreprises) : ${concurrents.map((c) => c.nom).join(', ')}.`,
+    'Autres lieux où chercher : pages références des lieux de séminaire et hôtels de l\'agglomération, agences événementielles normandes, comptes rendus de CSE, clubs d\'entreprises (CCI, réseaux de dirigeants), challenges sportifs inter-entreprises (courses, rallyes, régates), pages « vie de l\'entreprise » ou « actualités » des sites d\'entreprises.',
     urlsConnues.length ? `Ces pages sont déjà connues, ne les renvoie pas : ${urlsConnues.slice(0, 80).join(' ; ')}.` : '',
     extra ? `Consignes de l'équipe : ${extra}` : '',
-    'Réponds uniquement par l\'objet JSON demandé.',
+    'Méthode : utilise TOUTES tes recherches, chacune sur une piste différente (type d\'activité × ville × type de source, chaque concurrent) ; ouvre les pages de liste plutôt que de t\'arrêter à leur titre.',
+    'Vise au moins 20 éléments, au plus 60. Réponds uniquement par l\'objet JSON demandé.',
   ].filter(Boolean).join('\n');
   return { systeme, demande };
 }

@@ -33,6 +33,10 @@ const SOURCE = (val('source') || process.env.SYNC_DEVIS_SOURCE || 'hub').toLower
 const NOM_SOURCE = SOURCE === 'hub' ? 'Hub' : '4escape';
 const now = new Date();
 const log = (...a) => console.log(...a);
+// Les journaux GitHub Actions de ce dépôt sont publics : là-bas, aucun nom de société ou de client (chiffres seulement).
+// En local (node sync.mjs --dry-run), les noms restent affichés pour vérifier.
+const JOURNAL_PUBLIC = process.env.GITHUB_ACTIONS === 'true';
+const nomJournal = (s) => (JOURNAL_PUBLIC ? '(nom masqué)' : (s || '—'));
 
 // --------------------------------------------------------------------------
 // 1) Lecture des devis (Hub, ou 4escape : fichiers locaux ou export en direct)
@@ -118,7 +122,7 @@ function continuite(devis, existants) {
     if (!ex) continue;
     connus++;
     const ecarts = [];
-    if (normSociete(d.societe || '') !== normSociete(ex.societe || '')) { champs.societe++; ecarts.push(`société « ${ex.societe || '—'} » → « ${d.societe || '—'} »`); }
+    if (normSociete(d.societe || '') !== normSociete(ex.societe || '')) { champs.societe++; ecarts.push(`société « ${nomJournal(ex.societe)} » → « ${nomJournal(d.societe)} »`); }
     if (!!d.est_societe !== !!ex.est_societe) { champs.est_societe++; ecarts.push(`est_societe ${!!ex.est_societe} → ${!!d.est_societe}`); }
     if (Math.abs((Number(d.montant_ttc) || 0) - (Number(ex.montant_ttc) || 0)) > 0.01) { champs.montant_ttc++; ecarts.push(`montant ${ex.montant_ttc} → ${d.montant_ttc}`); }
     if ((d.date_evenement || null) !== (ex.date_evenement || null)) { champs.date_evenement++; ecarts.push(`date ${ex.date_evenement || '—'} → ${d.date_evenement || '—'}`); }
@@ -160,7 +164,7 @@ function rapport(devis, entreprises, plan, seuils, extra) {
   log(`   ⏸️  ${plan.inchanges.length} inchangés (aucune écriture d'historique)`);
   if (plan.nouveaux.length) {
     log('   nouveaux :');
-    plan.nouveaux.slice(0, 15).forEach((d) => log(`      ${d.reference}  ${d.statut}  ${d.est_societe ? (d.societe || '—') : '(particulier)'}`));
+    plan.nouveaux.slice(0, 15).forEach((d) => log(`      ${d.reference}  ${d.statut}  ${d.est_societe ? nomJournal(d.societe) : '(particulier)'}`));
     if (plan.nouveaux.length > 15) log(`      … +${plan.nouveaux.length - 15}`);
   }
   if (plan.changes.length) {
@@ -170,7 +174,7 @@ function rapport(devis, entreprises, plan, seuils, extra) {
     log('   détail des changements :');
     const MAX = 120;
     plan.changes.slice(0, MAX).forEach(({ d, ancien }) =>
-      log(`      ${d.reference}  ${ancien} → ${d.statut}  (${d.est_societe ? d.societe : 'particulier'})`));
+      log(`      ${d.reference}  ${ancien} → ${d.statut}  (${d.est_societe ? nomJournal(d.societe) : 'particulier'})`));
     if (plan.changes.length > MAX) log(`      … +${plan.changes.length - MAX}`);
   }
   if (extra.continuite) {
@@ -208,11 +212,11 @@ function rapport(devis, entreprises, plan, seuils, extra) {
 
   log(`\nTop 10 CLIENTS par score VALEUR (${clients.length} clients avérés) :`);
   clients.slice(0, 10).forEach(({ e, s }) =>
-    log(`   ⭐${s}  ${e.societe.slice(0, 34).padEnd(34)} ${Math.round(e.ca).toLocaleString('fr-FR')}€ · ${e.nbHonores} venue(s)`));
+    log(`   ⭐${s}  ${nomJournal(e.societe).slice(0, 34).padEnd(34)} ${Math.round(e.ca).toLocaleString('fr-FR')}€ · ${e.nbHonores} venue(s)`));
 
   log(`\nTop 10 PROSPECTS par score POTENTIEL (${prospects.length} avec devis en cours) :`);
   prospects.slice(0, 10).forEach(({ e, s }) =>
-    log(`   ⭐${s}  ${e.societe.slice(0, 34).padEnd(34)} ${Math.round(e.montantEncours).toLocaleString('fr-FR')}€ en cours`));
+    log(`   ⭐${s}  ${nomJournal(e.societe).slice(0, 34).padEnd(34)} ${Math.round(e.montantEncours).toLocaleString('fr-FR')}€ en cours`));
   log('════════════════════════════════════════════════════════');
 }
 

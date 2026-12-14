@@ -153,9 +153,15 @@ export function consignesOpportunites({ aujourdhui, ow, exclus = [], dejaSignale
     '- Recrutement : « societe » est l\'employeur, jamais le site d\'offres, une agence d\'intérim ou un cabinet qui recrute pour un client qu\'il ne nomme pas.',
     '- Ignore les particuliers (anniversaires, mariages, enterrements de vie de garçon ou de jeune fille), les sorties scolaires, les faits divers, la politique, GAMEDOOR·41, BRAIN, Buzz Your Brain (c\'est nous) et nos concurrents (escape games, quiz, laser game, bowling, réalité virtuelle, trampoline…), sauf dans la catégorie « concurrence ».',
     '- « idee » est une suggestion d\'offre, pas un fait : elle s\'appuie sur le fait trouvé et sur nos activités (escape games, quiz sur plateau télé avec questions personnalisées sur l\'entreprise, team building, privatisation de l\'espace, bons cadeaux pour les salariés) ; elle ne doit affirmer aucun fait nouveau sur l\'entreprise et ne promet ni prix ni remise.',
-    '- Si tu ne trouves rien de fiable, rends une liste vide.',
+    // 14/12/2026 : un passage avait rendu 5 éléments pour 235 résultats web lus (et 0 rejet) : la consigne bridait Claude.
+    'Ce qu\'on attend : du VOLUME de pistes réelles, toutes prouvées par une page.',
+    '- Garde aussi les petits faits : une PME de 15 salariés qui déménage, un nouveau directeur d\'agence, une association qui fête ses 10 ans, un club d\'entreprises qui annonce sa prochaine soirée sont de bonnes pistes. Ce n\'est pas à toi de trier les « meilleures » : l\'équipe trie.',
+    '- Une même page peut donner plusieurs éléments (article « ces entreprises qui recrutent à Caen », palmarès de trophées, rubrique nominations, agenda, liste de lauréats) : un élément par entreprise ou organisation citée, chacun avec SA phrase en extrait.',
+    '- Il manque la date, la ville ou le nombre ? Garde l\'élément si la page nomme bien l\'organisation et le fait ; laisse vides les champs que la page ne donne pas.',
+    '- Une liste courte n\'est acceptable qu\'après avoir réellement utilisé toutes tes recherches ; une liste vide, seulement si aucune page ne parle de la zone.',
   ].join('\n');
   const depuis = ajouterJours(aujourdhui, -ow.jours);
+  const vise = Math.min(20, ow.max_opportunites);
   const demande = [
     `Nous sommes le ${aujourdhui}. Cherche ce qui a été publié depuis le ${depuis}, et les événements à venir.`,
     `Zone, dans cet ordre : ${ow.zone.join(', ')} ; puis le reste du Calvados ; la Normandie seulement pour les gros comptes ayant un site dans la zone.`,
@@ -167,7 +173,8 @@ export function consignesOpportunites({ aujourdhui, ow, exclus = [], dejaSignale
     dejaSignales.length ? `Déjà signalés ce mois-ci (entreprise — catégorie), ne renvoie pas le même fait : ${dejaSignales.slice(0, 120).join(' ; ')}.` : '',
     ow.idees === false ? 'Laisse « idee » vide.' : 'Pour chaque élément, donne dans « idee » une idée d\'offre sur mesure que nos concurrents n\'auraient pas eue (ex. un quiz sur l\'histoire de l\'entreprise pour ses 20 ans, un escape game d\'intégration pour la nouvelle promotion).',
     ow.consignes ? `Consignes de l'équipe : ${ow.consignes}` : '',
-    `Au plus ${ow.max_opportunites} éléments, les plus prometteurs d'abord. Réponds uniquement par l'objet JSON demandé.`,
+    'Méthode : utilise TOUTES tes recherches, chacune sur une piste différente (catégorie × commune × type de source) ; couvre chaque catégorie au moins une fois avant d\'approfondir ; ouvre les pages de liste (rubriques « nominations », « ils recrutent », « ils s\'installent », agendas, palmarès) plutôt que de t\'arrêter à leur titre.',
+    `Vise au moins ${vise} éléments, au plus ${ow.max_opportunites}, les plus prometteurs d'abord. Réponds uniquement par l'objet JSON demandé.`,
   ].filter(Boolean).join('\n');
   return { systeme, demande };
 }

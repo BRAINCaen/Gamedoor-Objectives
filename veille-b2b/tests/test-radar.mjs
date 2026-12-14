@@ -103,6 +103,8 @@ const SOURCES_TB = ['presse', 'boamp', 'devis_perdu', 'linkedin', 'site_entrepri
   const { systeme, demande } = consignes({ aujourdhui: '2026-12-14', mois: 24, concurrents: C, urlsConnues: ['https://deja.test/1'], extra: 'Priorité aux industriels.' });
   verif(/mot pour mot/i.test(systeme) && /N'invente/.test(systeme) && /GAMEDOOR·41/.test(systeme) && !/B\.R\.A\.I\.N/.test(systeme), 'IA : consignes (pas de page = pas d\'élément, mot pour mot, jamais inventer)');
   verif(/2024-12-14/.test(demande) && demande.includes('Bowling de Caen') && demande.includes('https://deja.test/1') && demande.includes('Priorité aux industriels.'), 'IA : demande (24 mois, concurrents, pages déjà connues, consignes de l\'équipe)');
+  verif(/VOLUME/.test(systeme) && /un élément par client entreprise nommé/.test(systeme) && !/Si tu ne trouves rien de fiable/.test(systeme)
+    && /Vise au moins 20 éléments/.test(demande) && /TOUTES tes recherches/.test(demande), 'IA : volume demandé (pages références = un élément par client, toutes les recherches, 20 éléments visés)');
   const p = parametres({ systeme, demande, maxRecherches: 25, effort: 'high' });
   verif(p.model === 'claude-opus-5-5' && MODELE === 'claude-opus-5-5' && p.thinking.type === 'adaptive' && !('budget_tokens' in p.thinking) && !('temperature' in p), 'IA : modèle claude-opus-5-5, réflexion adaptative');
   verif(p.tools.length === 1 && p.tools[0].type === 'web_search_20260318' && p.tools[0].name === 'web_search' && p.tools[0].max_uses === 25 && p.tools[0].user_location.country === 'FR', 'IA : outil serveur web_search_20260318, max_uses réglable');
