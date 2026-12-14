@@ -3,7 +3,7 @@
 //   node tests/test-opportunites.mjs
 import { DEFAUTS_VEILLE, NOMS_INTERIM, CONCURRENTS, fusionnerReglages } from '../lib/reglages.mjs';
 import { CATEGORIES, consignesOpportunites, decisionOpportunites, estimationOpportunitesEur, verifierOpportunites, supportWeb,
-  SCHEMA_OPPORTUNITES, FREQUENCES, jourSemaine, categoriesActives, saison, FAMILLES, passesOpportunites, volumePasse, fusionnerPasses } from '../lib/sources/opportunites-web.mjs';
+  SCHEMA_OPPORTUNITES, FREQUENCES, jourSemaine, categoriesActives, saison, FAMILLES, passesOpportunites, volumePasse, fusionnerPasses, zonesVacantes } from '../lib/sources/opportunites-web.mjs';
 import { afficherRapport } from '../lib/affichage.mjs';
 import { parametres, rechercherJson, diagnostiquer } from '../lib/radar/ia.mjs';
 import { ligneDiagnostic } from '../lib/affichage.mjs';
@@ -222,6 +222,35 @@ const parSoc = Object.fromEntries(faits.map((f) => [f.societe, f]));
   verif(supportWeb('https://www.welcometothejungle.com/fr/x', 'autre').support === 'Welcome to the Jungle' && supportWeb('https://www.linkedin.com/posts/x', 'linkedin').type_source === 'linkedin'
     && supportWeb('https://www.boamp.fr/avis/1', 'autre').type_source === 'site_public' && supportWeb('https://carrieres.exemple.com/x', 'site_entreprise').support === 'carrieres.exemple.com',
     'support : sites d\'offres, LinkedIn, BOAMP, site inconnu (son adresse)');
+}
+
+// ------------------------------------------------------------------ villes sans concurrent (zones_vacantes, 14/12/2026)
+{
+  const zv = zonesVacantes(OW);
+  verif(zv.length === 2 && zv[0].ville === 'Saint-Lô' && /Experience Game/.test(zv[0].raison) && zv[1].ville === 'Lisieux' && /Laser Impact/.test(zv[1].raison),
+    'zones vacantes : Saint-Lô et Lisieux par défaut, chacune avec sa raison');
+  const libres = zonesVacantes({ zones_vacantes: ['Vire : test', 'Bayeux', '  ', 'Falaise - x', 'Saint-Lô – y'] });
+  verif(libres.map((z) => `${z.ville}|${z.raison}`).join(',') === 'Vire|test,Bayeux|,Falaise|x,Saint-Lô|y' && zonesVacantes({}).length === 0,
+    'zones vacantes : deux-points, tirets, ville seule, ligne vide ignorée ; absent = aucune');
+  const avec = consignesOpportunites({ aujourdhui: AUJ, ow: OW, passe: passesOpportunites(OW)[0] }).demande;
+  verif(/Villes sans concurrent depuis une fermeture, à chercher EN PLUS de la zone \(même hors du Calvados\) : Saint-Lô \(Experience Game/.test(avec) && /; Lisieux \(Laser Impact/.test(avec)
+    && /CSE/.test(avec.split('\n').find((l) => l.startsWith('Villes sans')) || '') && consignesOpportunites({ aujourdhui: AUJ, ow: OW, linkedin: true }).demande.includes('Saint-Lô'),
+    'consignes : les villes vacantes sont cherchées (entreprises, CSE), aussi sur LinkedIn');
+  verif(!consignesOpportunites({ aujourdhui: AUJ, ow: { ...OW, zones_vacantes: [] } }).demande.includes('Villes sans concurrent'), 'consignes : liste vidée par un admin -> plus de ligne');
+  verif(fusionnerReglages(DEFAUTS_VEILLE, { opportunites_web: { zones_vacantes: ['Vire — test'] } }).reglages.opportunites_web.zones_vacantes.join() === 'Vire — test',
+    'réglages : le CRM remplace la liste des villes vacantes');
+  verif(estimationOpportunitesEur(OW) === 6.36 && estimationOpportunitesEur({ ...OW, zones_vacantes: [] }) === 6.36, 'budget : les villes vacantes ne changent pas le coût (6,36 € au plus par passage)');
+  PAGES['https://www.exemple.fr/saint-lo'] = 'Le CSE de Manche Fictive prépare sa sortie annuelle à Saint-Lô en janvier';
+  const v = await verifierOpportunites([el({ societe: 'Manche Fictive', categorie: 'cse', ville: 'Saint-Lô', url: 'https://www.exemple.fr/saint-lo', extrait: 'Le CSE de Manche Fictive prépare sa sortie annuelle' })],
+    { ow: OW, aujourdhui: AUJ, lirePage });
+  const f = v.faits[0];
+  verif(f && f.details.zone_vacante === true && f.details.dans_zone === false && f.donnees.zone_vacante === true, 'fait : ville vacante signalée (hors de la zone de Caen la Mer)');
+  const s = preparerSignal(completerFait(f, null), { index: construireIndex([], []), aujourdhui: AUJ, reglages: R });
+  verif(s.donnees.score_detail.distance === 10, `score : ville vacante comptée comme le Calvados (${s.donnees.score_detail.distance})`);
+  const caen = await verifierOpportunites([ELEMENTS[0]], { ow: OW, aujourdhui: AUJ, lirePage });
+  verif(caen.faits[0] && !('zone_vacante' in caen.faits[0].details), 'fait : à Caen, pas de marque « ville vacante »');
+  const conc = CATEGORIES.concurrence.cherche;
+  verif(/nouveaux tarifs/.test(conc) && /groupes, les entreprises ou les CSE/.test(conc) && /ferme, est en liquidation/.test(conc), 'catégorie concurrence : fermetures ET nouveaux tarifs pour les groupes (encadré « Face aux concurrents » du CRM)');
 }
 
 // ------------------------------------------------------------------ signaux écrits dans le CRM

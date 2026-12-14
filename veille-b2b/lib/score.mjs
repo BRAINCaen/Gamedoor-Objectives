@@ -27,6 +27,8 @@ export function points_distance(fait) {
   const z = zoneCodePostal(fait.code_postal);
   // Recherche web sans fiche de l'annuaire : la ville écrite dans la source est dans la zone cherchée (Caen la Mer).
   if (!z && fait.details && fait.details.dans_zone) return { km: null, zone: 'agglo', points: 18 };
+  // Ville sans concurrent depuis une fermeture (opportunites_web.zones_vacantes) : comptée comme le Calvados.
+  if (!z && fait.details && fait.details.zone_vacante) return { km: null, zone: 'vacante', points: 10 };
   const points = { agglo: 18, calvados: 10, normandie: 3, loin: 0 }[z] ?? (fait.departements && fait.departements.includes('14') ? 10 : 0);
   return { km: null, zone: z, points };
 }

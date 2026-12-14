@@ -61,8 +61,9 @@ export const CATEGORIES = {
     cherche: 'un hôtel d\'affaires, un lieu de séminaire, une agence événementielle, un traiteur, un office de tourisme ou une plateforme d\'avantages CSE qui ouvre, se développe ou cherche des activités à proposer à ses clients d\'entreprise',
     angle: 'Vos clients d\'entreprise cherchent souvent une activité d\'équipe : nous pourrions la leur proposer ensemble.',
     comment: 'Interlocuteur : le directeur ou le commercial du lieu ou de l\'agence. Angle : un partenariat (ils proposent nos activités dans leurs offres séminaire, nous leur envoyons des groupes).' },
+  // 14/12/2026 : aussi les nouveaux tarifs et formules pour les groupes (encadré « Face aux concurrents » du CRM).
   concurrence: { type: 'concurrence', libelle: 'Concurrent qui ferme ou change', accroche: false,
-    cherche: 'un concurrent de la zone (escape game, laser game, quiz, bowling, réalité virtuelle, activité de team building) qui ferme, est en liquidation, vend, déménage loin ou arrête son offre pour les entreprises : ses clients d\'entreprise vont chercher une autre activité',
+    cherche: 'un concurrent de la zone (escape game, laser game, quiz, bowling, réalité virtuelle, activité de team building) qui ferme, est en liquidation, vend, déménage loin ou arrête son offre pour les entreprises (ses clients d\'entreprise vont chercher une autre activité), ou qui publie de nouveaux tarifs, une nouvelle formule ou une promotion pour les groupes, les entreprises ou les CSE (le prix par personne dans « fait », tel que la page l\'écrit)',
     comment: 'Ses clients d\'entreprise vont chercher autre chose : relancer nos clients et prospects qui y allaient, renforcer notre présence (fiche Google, publicité locale) et le dire à l\'équipe. Pas d\'appel au concurrent.' },
   seminaire: { type: 'seminaire', libelle: 'Séminaire, convention, événement interne', date: true,
     cherche: 'un séminaire, une convention, un kick-off, une journée du personnel ou une soirée d\'entreprise annoncés',
@@ -216,6 +217,17 @@ function prochainJour(jours, iso) {
 }
 
 /** Catégories allumées (réglage opportunites_web.categories) ; une catégorie inconnue du réglage est ignorée. */
+/**
+ * Villes sans concurrent depuis une fermeture (réglage opportunites_web.zones_vacantes, une ligne « Ville — pourquoi ») :
+ * [{ ville, raison }]. Séparateurs acceptés : tiret long, tiret entouré d'espaces, deux-points. Lignes vides ignorées.
+ */
+export function zonesVacantes(ow) {
+  return (Array.isArray(ow && ow.zones_vacantes) ? ow.zones_vacantes : [])
+    .map((l) => String(l || '').trim()).filter(Boolean)
+    .map((l) => { const m = l.match(/^(.+?)\s*(?:—|–|\s-\s|:)\s*(.*)$/); return m ? { ville: m[1].trim(), raison: m[2].trim() } : { ville: l, raison: '' }; })
+    .filter((z) => z.ville);
+}
+
 export const categoriesActives = (ow) => Object.keys(CATEGORIES).filter((c) => !ow.categories || ow.categories[c] !== false);
 
 /** Saison commerciale (calendrier de la routine Prospection B2B), pour orienter la recherche. */
@@ -230,6 +242,7 @@ export function saison(iso) {
 // `passe` (recherche découpée, voir passesOpportunites) : { categories, libelle, pistes } + volumePasse ; absente = tout chercher.
 export function consignesOpportunites({ aujourdhui, ow, exclus = [], dejaSignales = [], linkedin = false, passe = null, volume = null }) {
   const actives = passe ? categoriesActives(ow).filter((c) => passe.categories.includes(c)) : categoriesActives(ow);
+  const vacantes = zonesVacantes(ow);
   const systeme = [
     'Tu fais de la veille commerciale pour GAMEDOOR·41, à Mondeville, aux portes de Caen (Calvados, Normandie) : escape games (5 salles jouables en même temps, game masters comédiens), quiz sur un vrai plateau télé et team buildings, pour les entreprises, les CSE, les collectivités, les associations et les écoles.',
     'Ta mission : repérer TOUT ce qui se passe à Caen et dans son agglomération (puis dans le reste du Calvados) et qui donne une bonne raison de leur proposer une activité d\'équipe MAINTENANT.',
@@ -256,6 +269,7 @@ export function consignesOpportunites({ aujourdhui, ow, exclus = [], dejaSignale
   const demande = [
     `Nous sommes le ${aujourdhui}. Cherche ce qui a été publié depuis le ${depuis}, et les événements à venir.`,
     `Zone, dans cet ordre : ${ow.zone.join(', ')} ; puis le reste du Calvados ; la Normandie seulement pour les gros comptes ayant un site dans la zone.`,
+    vacantes.length ? `Villes sans concurrent depuis une fermeture, à chercher EN PLUS de la zone (même hors du Calvados) : ${vacantes.map((z) => (z.raison ? `${z.ville} (${z.raison})` : z.ville)).join(' ; ')}. Leurs entreprises, leurs CSE, leurs collectivités et leurs associations n'y ont plus d'activité d'équipe sur place : consacre au moins une recherche à chacune de ces villes (CSE et comités d'entreprise, séminaires, recrutements, ouvertures, anniversaires d'entreprise) et écris la ville dans « ville ».` : '',
     'Ce qu\'on cherche (catégorie : définition) :',
     ...actives.map((c) => `- ${c} : ${CATEGORIES[c].cherche}${c === 'recrutement' ? ` — au moins ${ow.min_postes} postes, ou un plan de recrutement annoncé` : ''}.`),
     passe && passe.libelle ? `Cette recherche couvre SEULEMENT ces ${actives.length} catégories (${passe.libelle}) ; les autres sont cherchées à part : consacre-leur TOUTES tes recherches, en allant plus loin que les grands titres. Pistes en plus : ${passe.pistes}.` : '',
@@ -341,6 +355,9 @@ export async function verifierOpportunites(elements, { ow, aujourdhui, concurren
   const mois = String(aujourdhui).slice(0, 7);
   const zone = (ow.zone || []).map(motsMaj).filter(Boolean);
   const dansZone = (ville) => { const v = motsMaj(ville); return !!v && zone.some((z) => v === z || v.startsWith(`${z} `)); };
+  // Ville sans concurrent (zones_vacantes) : signalée comme telle, comptée comme le Calvados dans le score (lib/score.mjs).
+  const vacantes = zonesVacantes(ow).map((z) => motsMaj(z.ville)).filter(Boolean);
+  const vacante = (ville) => { const v = motsMaj(ville); return !!v && vacantes.some((z) => v === z || v.startsWith(`${z} `)); };
   const faits = [];
   const vus = new Set();
   for (const x of elements || []) {
@@ -387,8 +404,9 @@ export async function verifierOpportunites(elements, { ow, aujourdhui, concurren
       code_postal: null,
       activite: null,
       details: { web: true, categorie, fait, postes, date_evenement: dateEvt, ...(categorie === 'marche_public' && dateEvt ? { date_limite: dateEvt } : {}),
-        support, type_source, extrait, extrait_verifie: !!v.lue, idee, dans_zone: dansZone(x.ville) },
+        support, type_source, extrait, extrait_verifie: !!v.lue, idee, dans_zone: dansZone(x.ville), ...(vacante(x.ville) ? { zone_vacante: true } : {}) },
       donnees: { trouve_par: 'recherche web (Claude)', categorie, fait, idee, type_source, support, extrait, extrait_verifie: !!v.lue, page_lue: !!v.lue, ...(v.autre ? { page_differente: true } : {}),
+        ...(vacante(x.ville) ? { zone_vacante: true } : {}),
         postes, date_evenement: dateEvt, date_publication: datePub },
     });
   }

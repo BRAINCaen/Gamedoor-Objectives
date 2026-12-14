@@ -88,6 +88,14 @@ export const DEFAUTS_VEILLE = {
       'Ouistreham', 'Douvres-la-Délivrande', 'Thue et Mue', 'Rots', 'Saint-Germain-la-Blanche-Herbe', 'Biéville-Beuville',
       'Cambes-en-Plaine', 'Bénouville', 'Colleville-Montgomery', 'Hermanville-sur-Mer', 'Lion-sur-Mer', 'Saint-André-sur-Orne',
       'Mouen', 'Cuverville', 'Démouville', 'Sannerville'],
+    // Villes sans concurrent depuis une fermeture (veille concurrentielle du 14/12/2026, validé par Allan) : leurs entreprises,
+    // leurs CSE et leurs collectivités n'ont plus d'activité d'équipe sur place ; la recherche les vise en plus de la zone,
+    // même hors du Calvados. Une ligne par ville : « Ville — pourquoi » ; [] = aucune. Ne change ni le nombre de recherches
+    // ni le coût (les recherches d'un passage sont réparties autrement).
+    zones_vacantes: [
+      'Saint-Lô — Experience Game (escape game) en liquidation judiciaire depuis le 08/09/2026, fiche Google « définitivement fermé », aucune reprise trouvée au 14/12/2026',
+      'Lisieux — Laser Impact (laser game) en liquidation depuis le 26/08/2026, fiche Google « définitivement fermé », aucune reprise trouvée au 14/12/2026',
+    ],
     // Catégories cherchées (lib/sources/opportunites-web.mjs, CATEGORIES) : false = coupée.
     categories: { recrutement: true, ouverture: true, demenagement: true, nomination: true, changement: true, celebration: true,
       qvct: true, congres: true, ecole: true, partenaire: true, concurrence: true, seminaire: true, marche_public: true, cse: true,

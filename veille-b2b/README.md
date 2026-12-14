@@ -136,7 +136,7 @@ type ou inconnu est ignoré et signalé dans le journal (`rapport.avertissements
 - `plafond_ia_jour`, `radar_avance_jours`, `synchro_hub_heures` : lus par le CRM seulement (même clé `veille`), ignorés par le robot.
 - `opportunites_web.frequence` : `lundi` (défaut), `lundi_jeudi` ou `chaque_matin` (lundi à vendredi) ; une valeur
   inconnue vaut `lundi`. `plafond_mensuel_eur` à 0 coupe la recherche ; `categories.<nom>: false` coupe une catégorie ;
-  `zone` : communes cherchées d'abord ; `idees: false` coupe les idées d'offre. Voir « Recherche web par Claude » plus bas.
+  `zone` : communes cherchées d'abord ; `zones_vacantes` : villes sans concurrent depuis une fermeture, une ligne « Ville — pourquoi » (par défaut Saint-Lô et Lisieux, 14/12/2026), cherchées en plus (entreprises, CSE), comptées comme le Calvados dans le score, sans changer le coût ; `idees: false` coupe les idées d'offre. Voir « Recherche web par Claude » plus bas.
 - `presse.lieux` : le titre doit nommer un de ces lieux (sauf fiche du CRM citée).
 - `max_signaux` / `presse.max_articles` : au plus N signaux écrits par passage (les meilleurs scores). Un même fait repris
   par plusieurs médias (même entreprise, même catégorie) ne donne qu'un signal.
