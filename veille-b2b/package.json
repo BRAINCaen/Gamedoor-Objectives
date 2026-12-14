@@ -1,0 +1,19 @@
+{
+  "name": "gamedoor-crm-veille-b2b",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "description": "Veille B2B et radar team building du CRM GAMEDOOR·41 : signaux commerciaux tirés de sources publiques gratuites.",
+  "scripts": {
+    "test": "node tests/test-veille.mjs && node tests/test-radar.mjs",
+    "veille": "node veille.mjs",
+    "veille:essai": "node veille.mjs --dry-run",
+    "radar": "node radar.mjs",
+    "radar:essai": "node radar.mjs --dry-run"
+  },
+  "engines": { "node": ">=22" },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
+    "@supabase/supabase-js": "^2.120.0"
+  }
+}

@@ -1,0 +1,276 @@
+// Radar team building : recherche web approfondie par Claude (module à part, DÉSACTIVÉ par défaut).
+// Ne tourne que si le secret ANTHROPIC_API_KEY existe ET si le réglage radar.ia_actif vaut true ET si le plafond mensuel
+// (radar.ia_plafond_mensuel_eur, 0 par défaut = jamais) laisse la place d'un passage.
+//
+// API (SDK officiel @anthropic-ai/sdk) : modèle claude-opus-5-5, outil serveur web_search_20260318 (max_uses réglable),
+// sortie structurée output_config.format (json_schema), effort réglable, repli serveur en cas de refus
+// (beta server-side-fallback-2026-07-01, fallbacks: "default"), reprise des tours « pause_turn » (au plus 4).
+// Coût réel calculé depuis `usage` : jetons (tarifs ci-dessous) + recherches web à 10 $ les 1 000.
+//
+// Garde-fous contre l'invention : chaque élément doit avoir une URL et un extrait ; la page est relue par le robot
+// (simple GET) et l'extrait doit s'y trouver MOT POUR MOT, ainsi que le nom de l'entreprise. Page illisible (LinkedIn
+// demande souvent une connexion) : l'élément est gardé avec donnees.extrait_verifie = false.
+import { texteNormal, decoderEntites, normSociete, empreinte, isoJour } from '../util.mjs';
+import { appeler } from '../http.mjs';
+import { datePrecision, estNous } from './commun.mjs';
+
+export const MODELE = 'claude-opus-5-5';
+export const BETA_REPLI = 'server-side-fallback-2026-07-01';
+// Tarifs publics en dollars par million de jetons (documentation Claude API, relevés le 14/12/2026 ; écriture en cache
+// 5 minutes = 1,25 x l'entrée). Un modèle absent de la liste (modèle de repli serveur) est compté au tarif prudent.
+export const TARIFS = {
+  'claude-opus-5-5': { entree: 4, sortie: 20, cache_lu: 0.2, cache_ecrit: 5 },
+  'claude-opus-5': { entree: 5, sortie: 25, cache_lu: 0.5, cache_ecrit: 6.25 },
+  'claude-sonnet-5-5': { entree: 2, sortie: 10, cache_lu: 0.1, cache_ecrit: 2.5 },
+  'claude-sonnet-5': { entree: 2, sortie: 10, cache_lu: 0.2, cache_ecrit: 2.5 },
+};
+const TARIF_PRUDENT = { entree: 5, sortie: 25, cache_lu: 0.5, cache_ecrit: 6.25 };
+export const PRIX_RECHERCHE_USD = 0.01;           // 10 $ les 1 000 recherches
+
+const TYPES_SOURCE = ['linkedin', 'site_entreprise', 'site_concurrent', 'presse', 'reseau_social', 'avis', 'autre'];
+
+export const SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['evenements'],
+  properties: {
+    evenements: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['societe', 'ville', 'date', 'precision', 'lieu', 'activite', 'participants', 'url', 'extrait', 'date_publication', 'type_source'],
+        properties: {
+          societe: { type: 'string', description: 'Entreprise ou organisation qui a fait l\'activité, écrite comme dans la source.' },
+          ville: { type: 'string', description: 'Ville de l\'entreprise si la source la donne, sinon vide.' },
+          date: { type: 'string', description: 'Date de l\'activité : AAAA-MM-JJ, AAAA-MM ou AAAA. Vide si la source ne la donne pas.' },
+          precision: { type: 'string', enum: ['jour', 'mois', 'annee', 'inconnue'] },
+          lieu: { type: 'string', description: 'Prestataire ou lieu de l\'activité, sinon vide.' },
+          activite: { type: 'string', description: 'escape game, bowling, laser game, séminaire, quiz, karting…' },
+          participants: { type: 'integer', description: 'Nombre de participants si la source le donne, sinon 0.' },
+          url: { type: 'string', description: 'Adresse exacte de la page source.' },
+          extrait: { type: 'string', description: 'Phrase de la page copiée MOT POUR MOT, qui prouve l\'activité.' },
+          date_publication: { type: 'string', description: 'Date de publication de la page (AAAA-MM-JJ) si connue, sinon vide.' },
+          type_source: { type: 'string', enum: TYPES_SOURCE },
+        },
+      },
+    },
+  },
+};
+
+export function consignes({ aujourdhui, mois, concurrents, urlsConnues = [], extra = '' }) {
+  const systeme = [
+    'Tu fais de la veille commerciale pour GAMEDOOR·41, qui propose escape games, quiz et team buildings à Mondeville, près de Caen (Calvados, Normandie).',
+    'Ta mission : trouver des entreprises et organisations du secteur (Caen, Calvados, Normandie) qui ont organisé un team building, un séminaire, une sortie d\'équipe, une soirée d\'entreprise ou un arbre de Noël, avec OÙ, QUAND et la page qui le prouve.',
+    'Règles absolues :',
+    '- N\'inclus un élément que si tu as trouvé une page qui le dit explicitement. Pas de page, pas d\'élément.',
+    '- « extrait » est une phrase copiée mot pour mot de la page (sans la reformuler ni la traduire). Elle sera comparée au texte de la page.',
+    '- N\'invente ni ne déduis jamais un nom d\'entreprise, une date, un lieu ou un nombre de participants : laisse vide (ou 0) ce que la page ne dit pas.',
+    '- « societe » est l\'entreprise qui a fait l\'activité, jamais le prestataire qui l\'a organisée. Ignore GAMEDOOR·41, BRAIN et Buzz Your Brain (c\'est nous).',
+    '- Ignore les particuliers, les enterrements de vie de garçon ou de jeune fille, les anniversaires et les sorties scolaires.',
+    '- Si tu ne trouves rien de fiable, rends une liste vide.',
+  ].join('\n');
+  const depuis = new Date(`${aujourdhui}T12:00:00Z`); depuis.setUTCMonth(depuis.getUTCMonth() - mois);
+  const demande = [
+    `Nous sommes le ${aujourdhui}. Cherche les activités d'équipe d'entreprises du secteur de Caen, du Calvados et de la Normandie entre le ${depuis.toISOString().slice(0, 10)} et aujourd'hui.`,
+    'Où chercher : publications LinkedIn publiques d\'entreprises et de salariés (« merci à toute l\'équipe pour ce team building… »), pages et actualités d\'entreprises, pages « références » ou « ils nous ont fait confiance » et publications des prestataires concurrents, presse locale (Ouest-France, Actu.fr / Liberté Caen, Tendance Ouest, ici Normandie…).',
+    `Prestataires concurrents à passer en revue (leurs pages références et publications nomment souvent leurs clients entreprises) : ${concurrents.map((c) => c.nom).join(', ')}.`,
+    urlsConnues.length ? `Ces pages sont déjà connues, ne les renvoie pas : ${urlsConnues.slice(0, 80).join(' ; ')}.` : '',
+    extra ? `Consignes de l'équipe : ${extra}` : '',
+    'Réponds uniquement par l\'objet JSON demandé.',
+  ].filter(Boolean).join('\n');
+  return { systeme, demande };
+}
+
+/** Paramètres de la requête Messages (exportés pour les tests). */
+export function parametres({ systeme, demande, maxRecherches, effort }) {
+  return {
+    model: MODELE,
+    max_tokens: 32000,
+    betas: [BETA_REPLI],
+    fallbacks: 'default',
+    thinking: { type: 'adaptive' },
+    // Cache automatique : la boucle serveur de la recherche web relit tout le contexte à chaque tour ; mis en cache, ce
+    // contexte est relu à 0,20 $ le million de jetons au lieu de 4 $ (écriture : 1,25 x l'entrée).
+    cache_control: { type: 'ephemeral' },
+    output_config: { effort, format: { type: 'json_schema', schema: SCHEMA } },
+    system: systeme,
+    tools: [{
+      type: 'web_search_20260318', name: 'web_search', max_uses: maxRecherches,
+      user_location: { type: 'approximate', city: 'Caen', region: 'Normandie', country: 'FR', timezone: 'Europe/Paris' },
+    }],
+    messages: [{ role: 'user', content: demande }],
+  };
+}
+
+/** Coût d'une réponse (dollars) d'après usage : par tentative si usage.iterations existe (repli serveur), sinon global. */
+export function coutReponse(message) {
+  const u = (message && message.usage) || {};
+  const tarif = (m) => TARIFS[m] || TARIF_PRUDENT;
+  const prix = (x, t) => ((x.input_tokens || 0) * t.entree + (x.output_tokens || 0) * t.sortie
+    + (x.cache_read_input_tokens || 0) * t.cache_lu + (x.cache_creation_input_tokens || 0) * t.cache_ecrit) / 1e6;
+  let jetons = 0, entree = 0, sortie = 0;
+  const its = Array.isArray(u.iterations) && u.iterations.length ? u.iterations : null;
+  if (its) for (const it of its) { jetons += prix(it, tarif(it.model || message.model)); entree += (it.input_tokens || 0) + (it.cache_read_input_tokens || 0) + (it.cache_creation_input_tokens || 0); sortie += it.output_tokens || 0; }
+  else { jetons = prix(u, tarif(message.model)); entree = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0); sortie = u.output_tokens || 0; }
+  const recherches = (u.server_tool_use && u.server_tool_use.web_search_requests)
+    || (its ? its.reduce((s, it) => s + ((it.server_tool_use && it.server_tool_use.web_search_requests) || 0), 0) : 0) || 0;
+  return { usd: jetons + recherches * PRIX_RECHERCHE_USD, jetons_usd: jetons, recherches, entree, sortie };
+}
+
+/**
+ * La recherche IA est-elle lancée ? Rend { lancer, statut }. Conditions, dans l'ordre : réglage radar.ia_actif, secret
+ * ANTHROPIC_API_KEY, plafond mensuel > 0, pas d'essai (sauf --avec-ia), base lisible (coût du mois), plafond non atteint
+ * en comptant un passage au plus cher estimé.
+ */
+export function decisionIa(r, { cle, essai = false, avecIa = false, base = false, dejaDepense = null }) {
+  const non = (statut) => ({ lancer: false, statut });
+  if (!r.ia_actif) return non('désactivée (réglage radar.ia_actif)');
+  if (!cle) return non('non configurée (secret ANTHROPIC_API_KEY absent)');
+  if (!(r.ia_plafond_mensuel_eur > 0)) return non('non lancée : plafond mensuel à 0 € (réglage radar.ia_plafond_mensuel_eur)');
+  if (essai && !avecIa) return non('non lancée : essai sans --avec-ia');
+  if (!base || dejaDepense === null) return non('non lancée : sans la base, le coût du mois ne peut pas être vérifié');
+  const estimation = estimationPassageEur(r);
+  if (dejaDepense + estimation > r.ia_plafond_mensuel_eur) {
+    return non(`non lancée : plafond mensuel (${r.ia_plafond_mensuel_eur} €) — déjà ${Math.round(dejaDepense * 100) / 100} € ce mois-ci, un passage est estimé à ${estimation} € au plus`);
+  }
+  return { lancer: true, statut: 'lancée' };
+}
+
+/** Plafond : estimation prudente d'un passage (pour décider de le lancer). */
+export function estimationPassageEur(r) {
+  // Hypothèse PRUDENTE (à recaler avec les coûts réels notés dans crm_veille_runs) : chaque recherche fait relire
+  // ~30 000 jetons d'entrée (le contexte grossit à chaque tour de la boucle serveur, sans compter le cache) ; 30 000 jetons
+  // de sortie (réflexion + JSON). 25 recherches : 25 x (0,01 + 0,12) + 0,60 = 3,85 $.
+  const usd = r.ia_max_recherches * (PRIX_RECHERCHE_USD + (30000 * TARIFS[MODELE].entree) / 1e6) + (30000 * TARIFS[MODELE].sortie) / 1e6;
+  return Math.round(usd * r.ia_taux_usd_eur * 100) / 100;
+}
+
+/** Texte JSON final : les blocs texte APRÈS le dernier résultat d'outil, mis bout à bout. */
+export function texteFinal(message) {
+  const blocs = (message && message.content) || [];
+  let dernierOutil = -1;
+  blocs.forEach((b, i) => { if (b.type !== 'text' && b.type !== 'thinking' && b.type !== 'redacted_thinking') dernierOutil = i; });
+  return blocs.slice(dernierOutil + 1).filter((b) => b.type === 'text').map((b) => b.text).join('');
+}
+
+export function lireJsonReponse(texte) {
+  try { return JSON.parse(texte); } catch { /* texte autour du JSON */ }
+  const a = texte.indexOf('{'), b = texte.lastIndexOf('}');
+  if (a >= 0 && b > a) { try { return JSON.parse(texte.slice(a, b + 1)); } catch { /* illisible */ } }
+  return null;
+}
+
+/** Texte lisible d'une page HTML (scripts, styles et balises retirés). */
+export function texteDePage(html) {
+  return decoderEntites(String(html || '').replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ');
+}
+
+/** Relit la page : { lue, extraitTrouve, societeTrouvee }. lirePage(url) -> texte HTML ou lève une erreur. */
+export async function verifierSurPage(ev, lirePage) {
+  let html;
+  try { html = await lirePage(ev.url); } catch { return { lue: false }; }
+  if (!html || html.length < 200) return { lue: false };
+  const page = ` ${texteNormal(texteDePage(html))} `;
+  const extrait = texteNormal(ev.extrait);
+  const morceau = extrait.length > 220 ? extrait.slice(0, 220).replace(/\s\S*$/, '') : extrait;
+  const soc = texteNormal(ev.societe);
+  return { lue: true, extraitTrouve: !!morceau && page.includes(morceau), societeTrouvee: !!soc && page.includes(soc) };
+}
+
+export const lirePageWeb = async (url) => {
+  const r = await appeler(url, { delaiMs: 12000, reprises: 0, headers: { Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'fr-FR,fr' } });
+  return (await r.text()).slice(0, 3_000_000);
+};
+
+/** Type de source (colonne `source` de crm_team_buildings) d'après l'adresse ; sinon celui proposé par Claude. */
+export function typeSource(url, propose, concurrents = []) {
+  let host = '';
+  try { host = new URL(url).hostname.replace(/^www\./, ''); } catch { return 'autre'; }
+  if (/(^|\.)linkedin\.com$/.test(host)) return 'linkedin';
+  if (/(^|\.)(facebook|instagram|tiktok|x|twitter|youtube)\.com$/.test(host)) return 'reseau_social';
+  if (/(^|\.)(tripadvisor|google)\./.test(host) && /avis|review|maps/i.test(url)) return 'avis';
+  if (/(^|\.)(ouest-france|actu|tendanceouest|maville|paris-normandie|lamanchelibre|liberte-caen|francebleu|lepoint|lesechos|journaldesentreprises|lemoniteur)\./.test(host)) return 'presse';
+  const h = normSociete(host.split('.').slice(-2, -1)[0] || '');
+  // Site d'un concurrent : le nom de domaine EST son nom (bowling-de-caen.fr), ou le contient en entier (atomegame-caen.fr).
+  if (h && concurrents.some((c) => { const n = normSociete(c.nom); return n && (h === n || (n.length >= 6 && h.includes(n))); })) return 'site_concurrent';
+  return TYPES_SOURCE.includes(propose) ? propose : 'autre';
+}
+
+/** Éléments rendus par Claude -> événements vérifiés ; rend { evenements, rejets:{raison:n} }. */
+export async function verifierElements(elements, { concurrents = [], lirePage = lirePageWeb } = {}) {
+  const rejets = {};
+  const non = (raison) => { rejets[raison] = (rejets[raison] || 0) + 1; };
+  const evenements = [];
+  const vus = new Set();
+  for (const x of elements || []) {
+    const url = String(x.url || '').trim(), extrait = String(x.extrait || '').trim(), societe = String(x.societe || '').trim();
+    if (!/^https?:\/\//i.test(url)) { non('sans URL'); continue; }
+    if (extrait.length < 15) { non('sans extrait'); continue; }
+    if (!societe || estNous(societe)) { non(societe ? 'c\'est nous' : 'sans entreprise'); continue; }
+    if (concurrents.some((c) => normSociete(c.nom) === normSociete(societe))) { non('prestataire, pas client'); continue; }
+    const k = `${url}|${normSociete(societe)}`;
+    if (vus.has(k)) { non('doublon'); continue; }
+    vus.add(k);
+    const v = await verifierSurPage({ url, extrait, societe }, lirePage);
+    if (v.lue && !v.extraitTrouve) { non('extrait introuvable sur la page'); continue; }
+    if (v.lue && !v.societeTrouvee) { non('entreprise absente de la page'); continue; }
+    const d = x.precision === 'inconnue' ? { date: null, precision: null } : datePrecision(x.date, x.precision);
+    const source = typeSource(url, x.type_source, concurrents);
+    evenements.push({
+      cle: `${source}:${empreinte(k)}`,
+      source, societe, ville: String(x.ville || '').trim() || null,
+      date_evenement: d.date, precision: d.precision,
+      lieu: String(x.lieu || '').trim() || null, activite: String(x.activite || '').trim() || null,
+      chez_concurrent: !!(x.lieu && concurrents.some((c) => normSociete(x.lieu).includes(normSociete(c.nom)))),
+      participants: Number.isInteger(x.participants) && x.participants > 0 ? x.participants : null,
+      url, extrait, date_publication: isoJour(x.date_publication) || null,
+      donnees: { trouve_par: 'recherche web (Claude)', extrait_verifie: v.lue ? true : false, page_lue: !!v.lue },
+    });
+  }
+  return { evenements, rejets };
+}
+
+/**
+ * Lance la recherche. `client` = new Anthropic() (ou un faux pour les tests). Rend
+ * { elements, cout:{usd, recherches, entree, sortie}, stop_reason, modele, requetes, erreur? }.
+ */
+export async function rechercher({ client, reglages, aujourdhui, concurrents, urlsConnues = [], maxReprises = 4 }) {
+  const { systeme, demande } = consignes({ aujourdhui, mois: reglages.mois, concurrents, urlsConnues, extra: reglages.ia_consignes });
+  let base = parametres({ systeme, demande, maxRecherches: reglages.ia_max_recherches, effort: reglages.ia_effort });
+  let messages = [...base.messages];
+  const cout = { usd: 0, recherches: 0, entree: 0, sortie: 0 };
+  let container = null, message = null, requetes = 0, sansFormat = false;
+  for (let i = 0; i <= maxReprises; i++) {
+    const params = { ...base, messages, ...(container ? { container } : {}) };
+    try {
+      message = await client.beta.messages.stream(params).finalMessage();
+    } catch (e) {
+      // Repli UNIQUE : si l'API refuse la sortie structurée avec la recherche web (400 dès la 1re requête, rien de facturé),
+      // on relance sans `format` en demandant le même JSON par la consigne ; la lecture et les vérifications restent les mêmes.
+      if (requetes === 0 && !sansFormat && e && e.status === 400 && /format|json_schema|output_config/i.test(String(e.message))) {
+        sansFormat = true;
+        base = { ...base, output_config: { effort: base.output_config.effort },
+          system: `${systeme}\nRéponds uniquement par un objet JSON de la forme suivante (schéma JSON) : ${JSON.stringify(SCHEMA)}` };
+        messages = [...base.messages];
+        i--; continue;
+      }
+      // Panne après une ou plusieurs requêtes déjà facturées : on rend le coût engagé (il est noté dans le journal).
+      if (requetes > 0) return { cout, stop_reason: null, modele: message && message.model, requetes, sans_format: sansFormat, elements: [], erreur: `requête ${requetes + 1} : ${String(e.message || e).slice(0, 200)}` };
+      throw e;
+    }
+    requetes++;
+    const c = coutReponse(message);
+    cout.usd += c.usd; cout.recherches += c.recherches; cout.entree += c.entree; cout.sortie += c.sortie;
+    if (message.container && message.container.id) container = message.container.id;
+    if (message.stop_reason !== 'pause_turn') break;
+    messages = [...messages, { role: 'assistant', content: message.content }];   // le serveur reprend où il s'était arrêté
+  }
+  const res = { cout, stop_reason: message.stop_reason, modele: message.model, requetes, sans_format: sansFormat, elements: [] };
+  if (message.stop_reason === 'refusal') return { ...res, erreur: `refus du modèle${message.stop_details && message.stop_details.category ? ` (${message.stop_details.category})` : ''}` };
+  if (message.stop_reason === 'pause_turn') return { ...res, erreur: 'recherche encore en pause après les reprises autorisées' };
+  const json = lireJsonReponse(texteFinal(message));
+  if (!json || !Array.isArray(json.evenements)) return { ...res, erreur: `réponse illisible (stop_reason ${message.stop_reason})` };
+  return { ...res, elements: json.evenements };
+}

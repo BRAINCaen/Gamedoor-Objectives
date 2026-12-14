@@ -1,0 +1,52 @@
+# RADAR TEAM BUILDING -> CRM Supabase (table crm_team_buildings) : qui, dans le secteur, a fait un team building, un
+# séminaire ou une sortie d'équipe, où, quand et d'après quelle source, sur 24 mois. Chaque lundi.
+# Sources : presse (Google Actualités), résultats de marchés publics (BOAMP), nos devis perdus ; recherche web par Claude
+# seulement si elle est activée (réglage radar.ia_actif + plafond mensuel + secret ANTHROPIC_API_KEY).
+# Code et mode d'emploi : veille-b2b/README.md.
+#
+# Secrets : SUPABASE_URL, SUPABASE_SERVICE_KEY ; ANTHROPIC_API_KEY (facultatif, payant).
+# Lancement à la main : Actions -> « Radar team building » -> Run workflow (dry_run = 1 : essai sans écriture ni IA).
+
+name: Radar team building
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "1 = essai : tout lire, ne rien écrire (la recherche IA n'est pas lancée)"
+        required: false
+        default: '0'
+  schedule:
+    - cron: '40 5 * * 1'         # lundi 06:40 à Paris en hiver (07:40 en été), après la veille du matin
+
+concurrency:
+  group: radar-team-building
+  cancel-in-progress: false
+
+jobs:
+  radar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25           # la recherche IA (si activée) peut durer une dizaine de minutes
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Dépendances
+        working-directory: veille-b2b
+        run: npm ci --no-audit --no-fund
+
+      - name: Tests hors ligne
+        working-directory: veille-b2b
+        run: npm test
+
+      - name: Radar
+        working-directory: veille-b2b
+        env:
+          SUPABASE_URL:         ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          ANTHROPIC_API_KEY:    ${{ secrets.ANTHROPIC_API_KEY }}
+          DRY_RUN: ${{ github.event.inputs.dry_run == '1' && '1' || '0' }}
+        run: node radar.mjs

@@ -1,0 +1,126 @@
+{
+ "total_count": 5,
+ "results": [
+  {
+   "idweb": "26-111087",
+   "objet": "Organisation et mise en œuvre d’une journée thématique sur le thème de Jules Verne pour les enfants du personnel de la CPAM du Val-de-Marne",
+   "code_departement": [
+    "94",
+    "75",
+    "77",
+    "91",
+    "92",
+    "93",
+    "95",
+    "78"
+   ],
+   "nomacheteur": "CPAM DU VAL DE MARNE",
+   "dateparution": "2026-11-16",
+   "datelimitereponse": null,
+   "nature": "ATTRIBUTION",
+   "nature_libelle": "Résultat de marché",
+   "type_marche": null,
+   "descripteur_libelle": [
+    "Evénementiel"
+   ],
+   "procedure_libelle": "Procédure Adaptée",
+   "titulaire": [
+    "M JOY EVENT"
+   ],
+   "url_avis": "https://www.boamp.fr/pages/avis/?q=idweb:26-111087",
+   "famille_libelle": "Marchés <90 k€ (MAPA)"
+  },
+  {
+   "idweb": "26-111368",
+   "objet": "Conception et animation d'un escape game de sensibilisation à la cybersécurité, pour une durée d'un an renouvelable 3 fois",
+   "code_departement": [
+    "72"
+   ],
+   "nomacheteur": "Le Mans Métropole",
+   "dateparution": "2026-11-17",
+   "datelimitereponse": null,
+   "nature": "ATTRIBUTION",
+   "nature_libelle": "Résultat de marché",
+   "type_marche": [
+    "SERVICES"
+   ],
+   "descripteur_libelle": [
+    "Formation",
+    "Informatique (prestations de services)"
+   ],
+   "procedure_libelle": "Procédure NC",
+   "titulaire": null,
+   "url_avis": "https://www.boamp.fr/pages/avis/?q=idweb:26-111368",
+   "famille_libelle": "Marchés entre 90 k€ et seuils européens"
+  },
+  {
+   "idweb": "25-129720",
+   "objet": "Organisation Evenementielle Cle En Main De L'Arbre De Noel Des Enfants Et Du Repas De Fin D'Annee Du Personnel Communal",
+   "code_departement": [
+    "974"
+   ],
+   "nomacheteur": "Commune de Saint-Denis",
+   "dateparution": "2025-11-24",
+   "datelimitereponse": null,
+   "nature": "ATTRIBUTION",
+   "nature_libelle": "Résultat de marché",
+   "type_marche": [
+    "SERVICES"
+   ],
+   "descripteur_libelle": [
+    "Evénementiel"
+   ],
+   "procedure_libelle": "Procédure NC",
+   "titulaire": null,
+   "url_avis": "https://www.boamp.fr/pages/avis/?q=idweb:25-129720",
+   "famille_libelle": "Marchés entre 90 k€ et seuils européens"
+  },
+  {
+   "idweb": "26-3062",
+   "objet": "REFONTE INTRANET COHESION  CONCEPTION ET MISE EN OEUVRE D’UNE NOUVELLE SOLUTION POUR LA REFONTE DE L’INTRANET DU DEPARTEMENT DE L’OISE",
+   "code_departement": [
+    "60"
+   ],
+   "nomacheteur": "Département de l&#039;Oise",
+   "dateparution": "2026-01-13",
+   "datelimitereponse": null,
+   "nature": "ATTRIBUTION",
+   "nature_libelle": "Résultat de marché",
+   "type_marche": [
+    "SERVICES"
+   ],
+   "descripteur_libelle": [
+    "Informatique (prestations de services)",
+    "Maintenance"
+   ],
+   "procedure_libelle": "Procédure Négociée",
+   "titulaire": [
+    "LUKLA"
+   ],
+   "url_avis": "https://www.boamp.fr/pages/avis/?q=idweb:26-3062",
+   "famille_libelle": "Marchés européens"
+  },
+  {
+   "idweb": "26-61060",
+   "objet": "Fourniture Et Livraison De Jeux Et Jouets Pour L'Arbre De Noël Des Enfants Du Personnel Du Departement De La Sarthe",
+   "code_departement": [
+    "72"
+   ],
+   "nomacheteur": "Association du Personnel des Services Départementaux",
+   "dateparution": "2026-06-19",
+   "datelimitereponse": null,
+   "nature": "ATTRIBUTION",
+   "nature_libelle": "Résultat de marché",
+   "type_marche": [
+    "FOURNITURES"
+   ],
+   "descripteur_libelle": [
+    "Jeux, jouets"
+   ],
+   "procedure_libelle": "Procédure NC",
+   "titulaire": null,
+   "url_avis": "https://www.boamp.fr/pages/avis/?q=idweb:26-61060",
+   "famille_libelle": "Marchés entre 90 k€ et seuils européens"
+  }
+ ]
+}

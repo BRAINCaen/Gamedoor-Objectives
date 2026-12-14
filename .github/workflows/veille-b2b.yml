@@ -1,0 +1,55 @@
+# VEILLE B2B -> CRM Supabase (table crm_signaux, onglet 🎯 Assistant du CRM).
+# Chaque matin du lundi au vendredi : BODACC, BOAMP, France Travail, presse (Google Actualités) ; enrichissement par
+# l'Annuaire des entreprises. Code et mode d'emploi : veille-b2b/README.md.
+#
+# Secrets (Settings -> Secrets and variables -> Actions) :
+#   SUPABASE_URL, SUPABASE_SERVICE_KEY   base du CRM (sans eux : essai, rien n'est écrit)
+#   FT_CLIENT_ID, FT_CLIENT_SECRET       France Travail (facultatifs : sinon « non configuré »)
+#
+# Lancement à la main : Actions -> « Veille B2B » -> Run workflow (dry_run = 1 pour un essai sans écriture).
+# Le dépôt est public : le journal n'affiche que des nombres ; les signaux se lisent dans le CRM.
+
+name: Veille B2B
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "1 = essai : tout lire, ne rien écrire"
+        required: false
+        default: '0'
+  schedule:
+    - cron: '10 5 * * 1-5'       # 06:10 à Paris en hiver (07:10 en été), du lundi au vendredi
+
+concurrency:
+  group: veille-b2b
+  cancel-in-progress: false
+
+jobs:
+  veille:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'      # 22+ requis : supabase-js exige un WebSocket natif
+
+      - name: Dépendances
+        working-directory: veille-b2b
+        run: npm ci --no-audit --no-fund
+
+      - name: Tests hors ligne
+        working-directory: veille-b2b
+        run: npm test
+
+      - name: Veille
+        working-directory: veille-b2b
+        env:
+          SUPABASE_URL:         ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          FT_CLIENT_ID:         ${{ secrets.FT_CLIENT_ID }}
+          FT_CLIENT_SECRET:     ${{ secrets.FT_CLIENT_SECRET }}
+          DRY_RUN: ${{ github.event.inputs.dry_run == '1' && '1' || '0' }}
+        run: node veille.mjs

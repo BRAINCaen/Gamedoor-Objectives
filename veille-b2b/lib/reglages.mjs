@@ -1,0 +1,147 @@
+// Réglages de la veille B2B (clé `veille` de crm_reglages) et du radar team building (clé `radar`), fusionnés avec les
+// valeurs par défaut ci-dessous. Règles de fusion (module PUR, testé) :
+//  · un objet se fusionne clé par clé (on peut ne régler qu'un seul champ) ;
+//  · une liste REMPLACE la liste par défaut (pas d'ajout) ;
+//  · une valeur du mauvais type (texte à la place d'un nombre…) est ignorée et signalée : la valeur par défaut reste ;
+//  · une clé inconnue est ignorée et signalée (faute de frappe dans l'écran de réglages).
+// La forme exacte est documentée dans README.md (section « Réglages »).
+
+export const PRESENTATION = 'Chez GAMEDOOR·41, à Mondeville, nous accueillons les équipes des entreprises du Calvados pour des escape games, des quiz et des team buildings.';
+
+export const DEFAUTS_VEILLE = {
+  actif: true,
+  departements: ['14'],                 // BODACC et France Travail
+  sources: { bodacc: true, boamp: true, france_travail: true, presse: true },
+  score_min: 20,                        // un signal sous ce score n'est pas écrit
+  max_signaux: 60,                      // au plus N signaux écrits par passage (les meilleurs scores)
+  exclure_opposition_prospection: true, // entreprises opposées à la prospection (Annuaire des entreprises) : écartées
+  presentation: PRESENTATION,           // phrase de présentation reprise dans les accroches
+  accroches: {},                        // modèles d'accroche par type (creation, reprise…) remplaçant ceux de lib/textes.mjs (variables : README)
+  bodacc: {
+    jours: 7,                           // annonces parues depuis N jours
+    types: ['creation', 'reprise', 'demenagement', 'nomination'],
+    effectif_min: '01',                 // tranche INSEE minimale d'une entreprise EXISTANTE (déménagement) : 01 = 1 ou 2 salariés
+    effectif_min_nomination: '11',      // changement de dirigeants : seulement à partir de 10 salariés
+    garder_societes_sans_effectif: true, // création / reprise par une société encore sans salarié déclaré : gardée, score bas
+    naf_exclus: ['64.20Z', '68.10Z', '68.20A', '68.20B', '68.32A'],   // holdings, marchands de biens, location immobilière
+    categories_juridiques_exclues: ['65'],                            // préfixe INSEE : 65 = sociétés civiles (SCI…)
+  },
+  boamp: {
+    jours: 14,
+    departements: ['14', '50', '61', '27', '76'],
+    mots_cles: ['team building', 'team-building', 'séminaire', 'seminaire', 'cohésion d\'équipe', 'cohésion', 'arbre de noël',
+      'arbre de noel', 'escape game', 'jeu d\'évasion', 'sortie du personnel', 'journée du personnel', 'fête du personnel',
+      'soirée du personnel', 'activités ludiques', 'animation ludique', 'enfants du personnel', 'journée thématique', 'quiz'],
+    mots_exclus: ['cohésion sociale', 'cohésion des territoires', 'cohésion territoriale', 'jouets', 'cartes cadeau', 'cartes cadeaux',
+      'chèques cadeaux', 'titres cadeaux', 'travaux', 'maîtrise d\'oeuvre', 'maîtrise d\'œuvre', 'hébergement', 'nettoyage',
+      'séjour de cohésion', 'séjours de cohésion', 'formation', 'berceaux', 'crèche', 'crèches',
+      'restauration scolaire', 'restaurant scolaire', 'intranet', 'logiciel', 'progiciel', 'site internet'],
+  },
+  france_travail: {
+    jours: 14,
+    min_offres: 5,                      // signal « recrute » à partir de N offres sur la période
+    secteurs_exclus: ['78'],            // 78 = activités liées à l'emploi (intérim)
+    noms_exclus: ['ADECCO', 'MANPOWER', 'RANDSTAD', 'SYNERGIE', 'CRIT', 'START PEOPLE', 'PROMAN', 'SAMSIC EMPLOI', 'LEADER INTERIM',
+      'ACTUAL', 'PARTNAIRE', 'TEMPORIS', 'DOMINO RH', 'ERGOS', 'GOJOB', 'STAFFMATCH', 'QAPA', 'SUPPLAY', 'TRIANGLE INTERIM',
+      'INTERIM', 'INTERIMAIRES', 'FRANCE TRAVAIL', 'POLE EMPLOI', 'APEC', 'HAYS', 'PAGE PERSONNEL', 'MICHAEL PAGE', 'EXPECTRA', 'ARTUS'],
+  },
+  presse: {
+    jours: 14,
+    max_articles: 10,                   // au plus N signaux presse par passage
+    requetes: ['Caen entreprise inauguration', 'Caen entreprise nouveaux locaux', 'Calvados entreprise s\'installe',
+      'Caen entreprise recrute', 'Calvados entreprise recrutement', 'Caen nommé directeur', 'Calvados levée de fonds',
+      'Caen trophées entreprises', 'Calvados entreprise déménage'],
+    mots_exclus: ['escape game', 'laser game', 'bowling', 'salle de jeu', 'quiz', 'match', 'handball', 'football', 'hockey', 'rugby',
+      'basket', 'malherbe', 'drakkars', 'accident', 'incendie', 'meurtre', 'proces', 'police', 'gendarmerie', 'deces', 'obseques',
+      'marche de noel', 'concert', 'festival', 'spectacle', 'exposition', 'hommage', 'municipales', 'conseil municipal', 'obus',
+      'magie de noel', 'village de noel', 'patinoire', 'illuminations', 'telethon', 'braderie', 'brocante'],
+    // Le titre doit nommer un de ces lieux (sauf fiche du CRM citée) : Google Actualités mêle des articles nationaux.
+    lieux: ['Calvados', 'Normandie', 'normand', 'normande', 'caennais', 'caennaise', 'Caen', 'Mondeville', 'Hérouville-Saint-Clair',
+      'Hérouville', 'Ifs', 'Colombelles', 'Giberville', 'Cormelles-le-Royal', 'Fleury-sur-Orne', 'Louvigny', 'Carpiquet', 'Verson',
+      'Bretteville-sur-Odon', 'Saint-Contest', 'Épron', 'Cambes-en-Plaine', 'Blainville-sur-Orne', 'Ouistreham', 'Douvres-la-Délivrande',
+      'Courseulles-sur-Mer', 'Bayeux', 'Lisieux', 'Vire', 'Vire Normandie', 'Falaise', 'Honfleur', 'Deauville', 'Trouville', 'Trouville-sur-Mer',
+      'Cabourg', 'Dives-sur-Mer', 'Houlgate', 'Villers-sur-Mer', 'Pont-l\'Évêque', 'Saint-Pierre-en-Auge', 'Livarot', 'Mézidon',
+      'Condé-en-Normandie', 'Thury-Harcourt', 'Villers-Bocage', 'Aunay-sur-Odon', 'Évrecy', 'Argences', 'Troarn', 'Isigny-sur-Mer',
+      'Grandcamp-Maisy', 'Merville-Franceville', 'Lion-sur-Mer', 'Bernières-sur-Mer', 'Luc-sur-Mer', 'Saint-Aubin-sur-Mer', 'Cagny',
+      'Démouville', 'Grentheville', 'Soliers', 'Bourguébus', 'Saint-Germain-la-Blanche-Herbe', 'Thue et Mue', 'Bretteville-l\'Orgueilleuse',
+      'Bénouville', 'Ranville', 'Colleville-Montgomery', 'Hermanville-sur-Mer', 'Biéville-Beuville', 'Saint-André-sur-Orne',
+      'Saint-Martin-de-Fontenay', 'Bretteville-sur-Laize', 'Creully-sur-Seulles', 'Tilly-sur-Seulles', 'Le Molay-Littry',
+      'Port-en-Bessin', 'Arromanches', 'Touques', 'Dozulé', 'Orbec', 'Mézidon Vallée d\'Auge', 'Souleuvre-en-Bocage', 'Noues de Sienne'],
+  },
+};
+
+export const CONCURRENTS = [
+  { nom: 'Les Mondes d\'Ailleurs', activite: 'escape game' }, { nom: 'Atome Game', activite: 'escape game' },
+  { nom: 'Get Out', activite: 'escape game', requete: '"Get Out" Caen escape' }, { nom: 'Lock Quest', activite: 'escape game' },
+  { nom: 'Escape Yourself', activite: 'escape game' }, { nom: 'Quiz Boxing', activite: 'quiz' },
+  { nom: 'Prison Island', activite: 'jeux en équipe' }, { nom: 'Laser Game Evolution', activite: 'laser game' },
+  { nom: 'Lasergames', activite: 'laser game' }, { nom: 'QuizGame', activite: 'quiz' },
+  { nom: 'Bowling de Caen', activite: 'bowling', requete: '"Bowling de Caen"' }, { nom: 'Quiz Room Caen', activite: 'quiz', requete: '"Quiz Room" Caen' },
+  { nom: 'SENSAS Caen', activite: 'jeux sensoriels', requete: '"Sensas" Caen' }, { nom: 'Gameside', activite: 'jeux' },
+  { nom: 'Caen You Escape', activite: 'escape game', requete: '"Caen You Escape"' }, { nom: 'Trampoline Park', activite: 'trampoline' },
+  { nom: 'Jokoani', activite: 'jeux' },
+];
+
+export const DEFAUTS_RADAR = {
+  actif: true,
+  mois: 24,                             // profondeur : cette année et l'année dernière
+  sources: { presse: true, boamp: true, devis_perdus: true },
+  presse: {
+    termes: ['team building', 'séminaire', 'sortie d\'équipe', 'cohésion d\'équipe'],
+    lieux: ['Caen', 'Calvados', 'Normandie'],
+  },
+  concurrents: CONCURRENTS,             // { nom, activite, requete? } — requête Google Actualités par défaut : "nom" Caen
+  boamp: {
+    departements: ['14', '50', '61', '27', '76'],
+    // « animation » seul ramène surtout des marchés hors sujet (animation périscolaire, territoriale…) : formes précises seulement.
+    mots_cles: ['team building', 'team-building', 'séminaire', 'cohésion d\'équipe', 'cohésion', 'sortie du personnel',
+      'journée du personnel', 'fête du personnel', 'soirée du personnel', 'arbre de noël', 'arbre de noel', 'escape game',
+      'animation ludique', 'animations ludiques', 'animation du personnel', 'animation de la soirée', 'activités ludiques',
+      'journée thématique'],                 // « enfants du personnel » seul ramène des places en crèche : l'arbre de Noël suffit
+    mots_exclus: DEFAUTS_VEILLE.boamp.mots_exclus,
+  },
+  devis_perdus: { statuts: ['expired', 'cancelled'] },
+  // Recherche web approfondie par Claude (module IA) : DÉSACTIVÉE par défaut. Il faut AUSSI le secret ANTHROPIC_API_KEY.
+  ia_actif: false,
+  ia_max_recherches: 25,                // web_search max_uses par passage
+  ia_plafond_mensuel_eur: 0,            // 0 = rien n'est lancé
+  ia_taux_usd_eur: 0.95,                // conversion du coût (facturé en dollars) ; à ajuster par un admin
+  ia_effort: 'high',                    // low | medium | high
+  ia_consignes: '',                     // consignes en plus pour la recherche (cibles, secteurs…)
+};
+
+const estObjet = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const typeDe = (v) => (Array.isArray(v) ? 'liste' : v === null ? 'null' : typeof v === 'object' ? 'objet' : typeof v);
+const NOMS_TYPE = { liste: 'une liste', objet: 'un objet', number: 'un nombre', string: 'un texte', boolean: 'vrai/faux' };
+
+/** Fusionne `valeur` (réglages saisis) sur `defauts`. Rend { reglages, avertissements[] }. */
+export function fusionnerReglages(defauts, valeur, chemin = '') {
+  const avertissements = [];
+  const fusion = (d, v, ch) => {
+    if (v === undefined || v === null) return structuredClone(d);     // absent ou vidé : valeur par défaut, sans avertissement
+    if (estObjet(d)) {
+      if (!estObjet(v)) { avertissements.push(`${ch || 'réglages'} ignoré : attendu ${NOMS_TYPE.objet}`); return structuredClone(d); }
+      const o = {};
+      // Objet libre (ex. accroches) : toutes les clés de l'utilisateur sont gardées si ce sont des textes.
+      if (!Object.keys(d).length) {
+        for (const [k, x] of Object.entries(v)) if (typeof x === 'string') o[k] = x; else avertissements.push(`${ch}.${k} ignoré : attendu ${NOMS_TYPE.string}`);
+        return o;
+      }
+      for (const k of Object.keys(d)) o[k] = fusion(d[k], v[k], ch ? `${ch}.${k}` : k);
+      for (const k of Object.keys(v)) if (!(k in d)) avertissements.push(`${ch ? `${ch}.` : ''}${k} ignoré : réglage inconnu`);
+      return o;
+    }
+    if (typeDe(d) !== typeDe(v)) { avertissements.push(`${ch} ignoré : attendu ${NOMS_TYPE[typeDe(d)] || typeDe(d)}`); return structuredClone(d); }
+    if (Array.isArray(d)) {
+      // Liste de textes : seulement des textes non vides ; liste d'objets (concurrents) : seulement des objets avec un nom.
+      const attendObjets = d.length && estObjet(d[0]);
+      const ok = v.filter((x) => (attendObjets ? estObjet(x) && typeof x.nom === 'string' && x.nom.trim() : typeof x === 'string' && x.trim()));
+      if (ok.length !== v.length) avertissements.push(`${ch} : ${v.length - ok.length} élément(s) ignoré(s)`);
+      return structuredClone(ok);
+    }
+    if (typeof d === 'number' && !Number.isFinite(v)) { avertissements.push(`${ch} ignoré : nombre invalide`); return d; }
+    return v;
+  };
+  const reglages = fusion(defauts, valeur, chemin);
+  return { reglages, avertissements };
+}
