@@ -11,8 +11,10 @@ export const PRESENTATION = 'Chez GAMEDOOR·41, à Mondeville, nous accueillons 
 export const DEFAUTS_VEILLE = {
   actif: true,
   departements: ['14'],                 // BODACC et France Travail
-  sources: { bodacc: true, boamp: true, france_travail: true, presse: true },
-  score_min: 20,                        // un signal sous ce score n'est pas écrit
+  // presse = flux RSS de Google Actualités, réservé par Google à un « usage personnel et non commercial » :
+  // éteinte par défaut, un admin la rallume (sources.presse = true) s'il l'assume.
+  sources: { bodacc: true, boamp: true, france_travail: true, presse: false },
+  score_min: 20,                       // un signal sous ce score n'est pas écrit
   max_signaux: 60,                      // au plus N signaux écrits par passage (les meilleurs scores)
   exclure_opposition_prospection: true, // entreprises opposées à la prospection (Annuaire des entreprises) : écartées
   presentation: PRESENTATION,           // phrase de présentation reprise dans les accroches
@@ -85,7 +87,7 @@ export const CONCURRENTS = [
 export const DEFAUTS_RADAR = {
   actif: true,
   mois: 24,                             // profondeur : cette année et l'année dernière
-  sources: { presse: true, boamp: true, devis_perdus: true },
+  sources: { presse: false, boamp: true, devis_perdus: true }, // presse éteinte par défaut : voir DEFAUTS_VEILLE.sources
   presse: {
     termes: ['team building', 'séminaire', 'sortie d\'équipe', 'cohésion d\'équipe'],
     lieux: ['Caen', 'Calvados', 'Normandie'],

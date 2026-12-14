@@ -62,7 +62,8 @@ en CI, les robots n'affichent que des **nombres** ; `--detail` (noms, textes, ex
   14/12/2026) se sont opposées à l'usage de leurs données pour la prospection commerciale (fiche INSEE / Annuaire). Elles sont
   écartées par défaut (réglage `exclure_opposition_prospection`). Le passer à `false` est une décision à prendre par Allan.
 - **Google Actualités** : les conditions du flux RSS le réservent à un usage personnel et non commercial. La source est
-  désactivable (`veille.sources.presse`, `radar.sources.presse`).
+  donc **ÉTEINTE par défaut** depuis le 14/12/2026 (`veille.sources.presse` et `radar.sources.presse` à `false`) : un admin
+  la rallume dans les réglages s'il l'assume. Sans elle, le radar ne garde que BOAMP et nos devis perdus.
 - **Presse** : le flux ne donne que le titre. Sans nom dans le titre, le signal de veille reste « autre », sans entreprise,
   score plafonné à 25 ; le radar n'écrit pas de ligne. La date d'un événement trouvé par la presse est le mois de l'article
   (précision « mois », signalé dans `donnees.date_evenement_estimee`).
@@ -88,7 +89,7 @@ type ou inconnu est ignoré et signalé dans le journal (`rapport.avertissements
 {
   "actif": true,
   "departements": ["14"],
-  "sources": { "bodacc": true, "boamp": true, "france_travail": true, "presse": true },
+  "sources": { "bodacc": true, "boamp": true, "france_travail": true, "presse": false },
   "score_min": 20,
   "max_signaux": 60,
   "exclure_opposition_prospection": true,
@@ -125,7 +126,7 @@ type ou inconnu est ignoré et signalé dans le journal (`rapport.avertissements
 {
   "actif": true,
   "mois": 24,
-  "sources": { "presse": true, "boamp": true, "devis_perdus": true },
+  "sources": { "presse": false, "boamp": true, "devis_perdus": true },
   "presse": { "termes": ["team building", "séminaire", "sortie d'équipe", "cohésion d'équipe"], "lieux": ["Caen", "Calvados", "Normandie"] },
   "concurrents": [{ "nom": "Les Mondes d'Ailleurs", "activite": "escape game" }, { "nom": "Bowling de Caen", "activite": "bowling", "requete": "\"Bowling de Caen\"" }, "…"],
   "boamp": { "departements": ["14", "50", "61", "27", "76"], "mots_cles": ["…"], "mots_exclus": ["…"] },
