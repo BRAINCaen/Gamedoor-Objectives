@@ -98,7 +98,7 @@ async function sourceIa({ r, store }) {
   const res = await rechercher({ client, reglages: r, aujourdhui: AUJ, concurrents: r.concurrents, urlsConnues });
   Object.assign(ia, {
     statut: res.erreur ? `erreur : ${res.erreur}` : 'ok',
-    modele: res.modele, requetes: res.requetes, stop_reason: res.stop_reason, sortie_structuree: !res.sans_format,
+    modele: res.modele, requetes: res.requetes, stop_reason: res.stop_reason, sortie_structuree: !res.sans_format, diagnostic: res.diagnostic,
     recherches: res.cout.recherches, jetons_entree: res.cout.entree, jetons_sortie: res.cout.sortie,
     cout_usd: Math.round(res.cout.usd * 100) / 100, cout_eur: Math.round(res.cout.usd * r.ia_taux_usd_eur * 100) / 100,
     deja_depense_eur: dejaDepense, elements: res.elements.length,

@@ -250,11 +250,35 @@ export async function rechercher({ client, reglages, aujourdhui, concurrents, ur
  * Boucle commune (radar, recrutements de la veille) : recherche web par Claude, réponse JSON au `schema` donné, liste lue
  * dans json[cleListe]. Rend { elements, cout, stop_reason, modele, requetes, sans_format, erreur? }.
  */
+/**
+ * Diagnostic d'une réponse (NOMBRES, sauf `requetes_web` : les recherches tapées par Claude, gardées dans le rapport privé
+ * du CRM, jamais affichées dans le journal public) : résultats reçus par recherche, recherches vides ou en erreur (code),
+ * blocs d'outil, longueur du texte final.
+ */
+export function diagnostiquer(message, d = { resultats_web: 0, recherches_vides: 0, erreurs_recherche: {}, blocs_outil: 0, requetes_web: [] }) {
+  for (const b of (message && message.content) || []) {
+    if (b.type === 'server_tool_use') {
+      d.blocs_outil++;
+      if (b.name === 'web_search' && b.input && b.input.query) d.requetes_web.push(String(b.input.query).slice(0, 160));
+    } else if (/_tool_result$/.test(b.type || '')) {
+      const c = b.content;
+      if (Array.isArray(c)) {
+        if (b.type === 'web_search_tool_result') { if (c.length) d.resultats_web += c.length; else d.recherches_vides++; }
+      } else if (c && typeof c === 'object' && /error/.test(c.type || '') ) {
+        const code = c.error_code || c.type;
+        d.erreurs_recherche[code] = (d.erreurs_recherche[code] || 0) + 1;
+      }
+    }
+  }
+  return d;
+}
+
 export async function rechercherJson({ client, systeme, demande, schema, cleListe, maxRecherches, effort, maxReprises = 4 }) {
   let base = parametres({ systeme, demande, maxRecherches, effort, schema });
   let messages = [...base.messages];
   const cout = { usd: 0, recherches: 0, entree: 0, sortie: 0 };
   let container = null, message = null, requetes = 0, sansFormat = false;
+  const diag = diagnostiquer(null);
   for (let i = 0; i <= maxReprises; i++) {
     const params = { ...base, messages, ...(container ? { container } : {}) };
     try {
@@ -270,20 +294,23 @@ export async function rechercherJson({ client, systeme, demande, schema, cleList
         i--; continue;
       }
       // Panne après une ou plusieurs requêtes déjà facturées : on rend le coût engagé (il est noté dans le journal).
-      if (requetes > 0) return { cout, stop_reason: null, modele: message && message.model, requetes, sans_format: sansFormat, elements: [], erreur: `requête ${requetes + 1} : ${String(e.message || e).slice(0, 200)}` };
+      if (requetes > 0) return { cout, stop_reason: null, modele: message && message.model, requetes, sans_format: sansFormat, diagnostic: diag, elements: [], erreur: `requête ${requetes + 1} : ${String(e.message || e).slice(0, 200)}` };
       throw e;
     }
     requetes++;
+    diagnostiquer(message, diag);
     const c = coutReponse(message);
     cout.usd += c.usd; cout.recherches += c.recherches; cout.entree += c.entree; cout.sortie += c.sortie;
     if (message.container && message.container.id) container = message.container.id;
     if (message.stop_reason !== 'pause_turn') break;
     messages = [...messages, { role: 'assistant', content: message.content }];   // le serveur reprend où il s'était arrêté
   }
-  const res = { cout, stop_reason: message.stop_reason, modele: message.model, requetes, sans_format: sansFormat, elements: [] };
+  const texte = texteFinal(message);
+  diag.texte_car = texte.length;
+  const res = { cout, stop_reason: message.stop_reason, modele: message.model, requetes, sans_format: sansFormat, diagnostic: diag, elements: [] };
   if (message.stop_reason === 'refusal') return { ...res, erreur: `refus du modèle${message.stop_details && message.stop_details.category ? ` (${message.stop_details.category})` : ''}` };
   if (message.stop_reason === 'pause_turn') return { ...res, erreur: 'recherche encore en pause après les reprises autorisées' };
-  const json = lireJsonReponse(texteFinal(message));
+  const json = lireJsonReponse(texte);
   if (!json || !Array.isArray(json[cleListe])) return { ...res, erreur: `réponse illisible (stop_reason ${message.stop_reason})` };
   return { ...res, elements: json[cleListe] };
 }

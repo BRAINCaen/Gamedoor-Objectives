@@ -112,7 +112,8 @@ async function sourceOpportunitesWeb({ r, annuaire, store }) {
   // Que des nombres : le journal GitHub est public (les noms se lisent dans le CRM).
   const rep = {
     ...(res.erreur ? { statut: `erreur : ${res.erreur}` } : {}),
-    modele: res.modele, requetes: res.requetes, recherches: res.cout.recherches, jetons_entree: res.cout.entree, jetons_sortie: res.cout.sortie,
+    modele: res.modele, requetes: res.requetes, stop_reason: res.stop_reason, diagnostic: res.diagnostic,
+    recherches: res.cout.recherches, jetons_entree: res.cout.entree, jetons_sortie: res.cout.sortie,
     cout_usd: Math.round(res.cout.usd * 100) / 100, cout_eur: Math.round(res.cout.usd * ow.taux_usd_eur * 100) / 100,
     deja_depense_eur: dejaDepense, lus: res.elements.length,
   };

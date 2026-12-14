@@ -15,18 +15,30 @@ const ligneSource = (nom, s) => {
   return `  ${nom.padEnd(15)} ${morceaux.join(' · ')}`;
 };
 
+/** Diagnostic d'une recherche IA, en nombres (jamais les recherches tapées : elles restent dans le rapport privé). */
+export function ligneDiagnostic(x) {
+  const d = x && x.diagnostic;
+  if (!d) return '';
+  const err = Object.entries(d.erreurs_recherche || {}).map(([k, n]) => `${k} ${n}`).join(', ');
+  return `fin ${x.stop_reason || '?'} · ${x.requetes ?? '?'} requête(s) · ${d.resultats_web} résultats web, ${d.recherches_vides} recherche(s) vide(s)${err ? `, erreurs : ${err}` : ''}`
+    + ` · ${d.blocs_outil} appels d'outil · réponse ${d.texte_car ?? 0} car. · jetons ${x.jetons_entree ?? '?'} lus / ${x.jetons_sortie ?? '?'} écrits`;
+}
+
 /** Résumé du rapport (nombres seulement : sans risque en CI). */
 export function afficherRapport(rapport, log = console.log) {
   log('');
   log(`Rapport par source (${rapport.robot}, ${rapport.date}${rapport.dry_run ? ', essai sans écriture' : ''}) :`);
   for (const [nom, s] of Object.entries(rapport.sources || {})) {
     log(ligneSource(nom, s));
+    if (s.cout_eur !== undefined) log(`  ${''.padEnd(15)} coût ${s.cout_eur} € (${s.cout_usd} $, ${s.recherches} recherches) · ${ligneDiagnostic(s)}`);
     const e = Object.entries(s.ecartes || {}).sort((a, b) => b[1] - a[1]);
     if (e.length) log(`  ${''.padEnd(15)} écartés : ${e.map(([r, n]) => `${r} (${n})`).join(' ; ')}`);
   }
   if (rapport.ia) {
     const ia = rapport.ia;
     log(`  ${'ia'.padEnd(15)} ${ia.statut}${ia.cout_eur !== undefined ? ` · coût ${ia.cout_eur} € (${ia.cout_usd} $, ${ia.recherches} recherches)` : ''}`);
+    if (ia.diagnostic) log(`  ${''.padEnd(15)} ${ligneDiagnostic(ia)}`);
+    if (ia.rejets && Object.keys(ia.rejets).length) log(`  ${''.padEnd(15)} écartés : ${Object.entries(ia.rejets).map(([r, n]) => `${r} (${n})`).join(' ; ')}`);
   }
   for (const a of rapport.avertissements || []) log(`  ⚠ ${a}`);
 }

@@ -4,7 +4,8 @@
 import { DEFAUTS_VEILLE, NOMS_INTERIM, CONCURRENTS, fusionnerReglages } from '../lib/reglages.mjs';
 import { CATEGORIES, consignesOpportunites, decisionOpportunites, estimationOpportunitesEur, verifierOpportunites, supportWeb,
   SCHEMA_OPPORTUNITES, FREQUENCES, jourSemaine, categoriesActives, saison } from '../lib/sources/opportunites-web.mjs';
-import { parametres, rechercherJson } from '../lib/radar/ia.mjs';
+import { parametres, rechercherJson, diagnostiquer } from '../lib/radar/ia.mjs';
+import { ligneDiagnostic } from '../lib/affichage.mjs';
 import { completerFait, preparerSignal, selectionner } from '../lib/pipeline.mjs';
 import { construireIndex } from '../lib/rapprochement.mjs';
 import { creerStore } from '../lib/store.mjs';
@@ -85,6 +86,18 @@ const TOUTES = Object.keys(CATEGORIES);
   verif(res.elements.length === 1 && res.elements[0].postes === 12 && appels.length === 1, 'boucle : liste « opportunites » lue dans la réponse');
   const attendu = (20000 * 4 + 3000 * 20 + 40000 * 0.2) / 1e6 + 4 * 0.01;
   verif(Math.abs(res.cout.usd - attendu) < 1e-9 && res.cout.recherches === 4, `boucle : coût réel calculé depuis usage (${res.cout.usd.toFixed(4)} $)`);
+  verif(res.diagnostic && res.diagnostic.recherches_vides === 1 && res.diagnostic.resultats_web === 0 && res.diagnostic.blocs_outil === 1 && res.diagnostic.texte_car > 50,
+    `diagnostic : recherches vides, appels d'outil, longueur de la réponse (${JSON.stringify(res.diagnostic)})`);
+  const diagMsg = { content: [
+    { type: 'server_tool_use', id: 'a', name: 'web_search', input: { query: 'Entreprise Secrète Caen recrute' } },
+    { type: 'web_search_tool_result', tool_use_id: 'a', content: [{ type: 'web_search_result', url: 'https://x.fr', title: 't' }, { type: 'web_search_result', url: 'https://y.fr', title: 'u' }] },
+    { type: 'server_tool_use', id: 'b', name: 'web_search', input: { query: 'autre' } },
+    { type: 'web_search_tool_result', tool_use_id: 'b', content: { type: 'web_search_tool_result_error', error_code: 'max_uses_exceeded' } },
+  ] };
+  const dg = diagnostiquer(diagMsg);
+  verif(dg.resultats_web === 2 && dg.erreurs_recherche.max_uses_exceeded === 1 && dg.requetes_web.length === 2, 'diagnostic : résultats reçus et erreurs des recherches comptés');
+  const ligne = ligneDiagnostic({ stop_reason: 'end_turn', requetes: 1, diagnostic: { ...dg, texte_car: 120 }, jetons_entree: 1000, jetons_sortie: 50 });
+  verif(/2 résultats web/.test(ligne) && /max_uses_exceeded 1/.test(ligne) && !/Secrète/.test(ligne), `diagnostic : journal public en nombres, sans les recherches tapées (${ligne})`);
   const mauvais = { ...message, content: [{ type: 'text', text: '{"recrutements":[]}' }] };
   const r2 = await rechercherJson({ client: { beta: { messages: { stream: () => ({ finalMessage: async () => mauvais }) } } }, systeme: 's', demande: 'd', schema: SCHEMA_OPPORTUNITES, cleListe: 'opportunites', maxRecherches: 25, effort: 'medium' });
   verif(r2.erreur && /illisible/.test(r2.erreur) && !r2.elements.length, 'boucle : réponse sans « opportunites » = erreur, rien d\'inventé');
