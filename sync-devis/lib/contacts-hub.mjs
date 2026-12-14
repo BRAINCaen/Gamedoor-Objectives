@@ -62,7 +62,7 @@ export function planHistorique(liste, { prospects = [], dejaNotes = new Set(), m
 }
 
 /**
- * Résumé lu par l'assistant commercial (crm_reglages, clé contacts_hub) : par référence de devis, la clé de l'entreprise,
+ * Résumé lu par l'assistant commercial (crm_reglages, clé contacts_hub) : par référence de devis, l'entreprise (nom et clé),
  * ses 8 derniers contacts et ses relances automatiques à venir. Rien d'autre : ni adresse, ni téléphone, ni texte de mail.
  */
 export function resumePourAssistant(liste, { maintenant = Date.now(), ok = true } = {}) {
@@ -70,7 +70,7 @@ export function resumePourAssistant(liste, { maintenant = Date.now(), ok = true 
   for (const d of liste || []) {
     if (!d.contacts.length && !d.mails_prevus.length) continue;
     const garder = (c) => ({ le: c.le, quoi: court(c.quoi, 80), canal: c.canal || 'email', auto: !!c.auto, ...(c.par ? { par: court(c.par, 60) } : {}), ...(c.prevu ? { prevu: true } : {}) });
-    devis[d.reference] = { cle: normSociete(d.societe), contacts: d.contacts.slice(0, 8).map(garder), prevus: d.mails_prevus.map(garder) };
+    devis[d.reference] = { societe: d.societe, cle: normSociete(d.societe), contacts: d.contacts.slice(0, 8).map(garder), prevus: d.mails_prevus.map(garder) };
   }
   return { maj_le: new Date(maintenant).toISOString(), ok: ok !== false, devis };
 }
