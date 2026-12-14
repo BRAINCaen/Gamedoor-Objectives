@@ -9,7 +9,7 @@ import { analyserRss, dedoublonnerArticles } from '../lib/sources/presse.mjs';
 import { construireIndex, rapprocher } from '../lib/rapprochement.mjs';
 import { detecterActivite, detecterConcurrent, estNous, datePrecision, ligneRadar } from '../lib/radar/commun.mjs';
 import { requetesRadar, analyserArticleRadar, analyserAttribution, analyserDevisPerdu, activiteDesProduits } from '../lib/radar/sources.mjs';
-import { MODELE, SCHEMA, parametres, consignes, coutReponse, texteFinal, lireJsonReponse, verifierSurPage, verifierElements, rechercher,
+import { MODELE, SCHEMA, parametres, consignes, coutReponse, texteFinal, lireJsonReponse, verifierSurPage, verifierElements, rechercher, datePageAge, agesDesPages, dateEstimee,
   typeSource, decisionIa, estimationPassageEur, rechercherLinkedin, consignesLinkedin, coutTotal, DOMAINES_LINKEDIN } from '../lib/radar/ia.mjs';
 import { lignesRadar } from '../lib/pipeline.mjs';
 import { afficherLignesRadar, afficherRapport } from '../lib/affichage.mjs';
@@ -190,9 +190,25 @@ const SOURCES_TB = ['presse', 'boamp', 'devis_perdu', 'linkedin', 'site_entrepri
   verif(evenements.length === 2, `IA : 2 éléments gardés sur ${elements.length}`);
   const [a, b] = evenements;
   verif(a.source === 'site_concurrent' && a.chez_concurrent && a.donnees.extrait_verifie === true && a.date_evenement === '2025-12-01' && a.precision === 'mois' && a.participants === 42, 'IA : élément vérifié sur la page du concurrent (source, lieu, date au mois, participants)');
-  verif(b.source === 'linkedin' && b.donnees.extrait_verifie === false && b.donnees.page_lue === false && b.date_evenement === null && b.precision === null && b.participants === null && b.lieu === null, 'IA : LinkedIn illisible -> gardé, marqué « extrait non vérifié », rien d\'inventé');
+  verif(b.source === 'linkedin' && b.donnees.extrait_verifie === false && b.donnees.page_lue === false && b.date_evenement === '2025-12-01' && b.precision === 'mois' && b.donnees.date_estimee === 'publication' && b.participants === null && b.lieu === null, 'IA : LinkedIn illisible -> gardé, marqué « extrait non vérifié », rien d\'inventé');
   verif(rejets['sans URL'] === 2 && rejets['extrait introuvable sur la page'] === 1 && rejets['entreprise absente de la page'] === 1 && rejets['c\'est nous'] === 1
     && rejets['prestataire, pas client'] === 1 && rejets.doublon === 1 && rejets['sans extrait'] === 1, `IA : rejets comptés ${JSON.stringify(rejets)}`);
+  // Date absente : mois estimé (publication de la page, ou « fin d'année » → décembre), marqué estimé ; sinon rien d'inventé.
+  verif(datePageAge('April 30, 2025', '2026-12-14') === '2025-04-30' && datePageAge('3 weeks ago', '2026-12-14') === '2026-11-23'
+    && datePageAge('2 months ago', '2026-12-14') === '2026-10-14' && datePageAge('n’importe quoi', '2026-12-14') === null
+    && datePageAge('2027-03-01', '2026-12-14') === null && datePageAge('', '2026-12-14') === null, 'IA : date de publication lue dans page_age (absolue ou « il y a »)');
+  const agesLus = agesDesPages({ content: [{ type: 'web_search_tool_result', content: [{ type: 'web_search_result', url: 'https://fr.linkedin.com/posts/a', page_age: 'September 18, 2026' }, { type: 'web_search_result', url: 'https://x.test/b', page_age: null }] }] }, '2026-12-14');
+  verif(JSON.stringify(agesLus) === JSON.stringify({ 'https://fr.linkedin.com/posts/a': '2026-09-18' }), `IA : âges des pages collectés ${JSON.stringify(agesLus)}`);
+  verif(JSON.stringify(dateEstimee({ activite: 'soirée de fin d’année', extrait: '' }, '2026-12-14')) === JSON.stringify({ date: '2026-12-01', precision: 'mois', estimee: 'fin_annee' })
+    && dateEstimee({ activite: 'pot', extrait: 'Joyeux Noël à toute l’équipe', publication: '2026-01-05' }, '2026-12-14').date === '2025-12-01'
+    && dateEstimee({ activite: 'séminaire', extrait: 'Deux jours de séminaire', publication: '2026-09-18' }, '2026-12-14').date === '2026-09-01'
+    && dateEstimee({ activite: 'séminaire', extrait: 'Deux jours de séminaire' }, '2026-12-14') === null, 'IA : mois estimé (fin d’année → décembre, sinon mois de publication, sinon rien)');
+  const sansDate = el({ url: 'https://fr.linkedin.com/posts/a', type_source: 'linkedin', societe: 'Transports Exemple', extrait: 'Deux jours de séminaire avec Transports Exemple', date: '', precision: 'inconnue', date_publication: '' });
+  const anneeSeule = el({ url: 'https://fr.linkedin.com/posts/c', type_source: 'linkedin', societe: 'Autre Exemple', extrait: 'Séminaire 2025 de Autre Exemple', date: '2025', precision: 'annee', date_publication: '' });
+  const viaAge = await verifierElements([sansDate, anneeSeule], { concurrents: C, lirePage, aujourdhui: '2026-12-14', ages: { 'https://fr.linkedin.com/posts/a': '2026-09-18', 'https://fr.linkedin.com/posts/c': '2026-02-02' } });
+  const [va, vc] = viaAge.evenements;
+  verif(va && va.date_evenement === '2026-09-01' && va.precision === 'mois' && va.date_publication === '2026-09-18' && va.donnees.date_estimee === 'publication', 'IA : sans date -> mois de publication donné par la recherche (estimé)');
+  verif(vc && vc.date_evenement === '2025-01-01' && vc.precision === 'annee' && !vc.donnees.date_estimee, 'IA : année seule + publication d’une autre année -> année gardée, rien d’estimé');
   const encore = await verifierElements([el({})], { concurrents: C, lirePage });
   verif(encore.evenements[0].cle === a.cle && /^site_concurrent:[0-9a-f]{16}$/.test(a.cle), 'IA : clé stable source:empreinte');
   verif(typeSource('https://fr.linkedin.com/posts/x', 'autre', C) === 'linkedin' && typeSource('https://www.box.com/x', 'autre', C) === 'autre'

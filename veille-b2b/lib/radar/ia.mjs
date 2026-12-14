@@ -269,7 +269,24 @@ export function typeSource(url, propose, concurrents = []) {
 }
 
 /** Éléments rendus par Claude -> événements vérifiés ; rend { evenements, rejets:{raison:n} }. */
-export async function verifierElements(elements, { concurrents = [], lirePage = lirePageWeb } = {}) {
+/**
+ * Date de l'activité quand la source ne la donne pas (sinon le radar ne peut jamais la ressortir « à la même période ») :
+ * « fin d'année », Noël, réveillon → décembre ; sinon le mois de publication de la page (une publication LinkedIn suit
+ * l'évènement de quelques jours). Toujours précision « mois » et marquée estimée (`donnees.date_estimee`).
+ */
+export function dateEstimee({ activite, extrait, publication }, aujourdhui) {
+  const texte = `${activite || ''} ${extrait || ''}`;
+  if (/fin d.ann[ée]e|no[eë]l|r[ée]veillon|f[êe]tes de fin/i.test(texte)) {
+    let annee;
+    if (publication) annee = +publication.slice(5, 7) <= 2 ? +publication.slice(0, 4) - 1 : +publication.slice(0, 4);
+    else annee = +aujourdhui.slice(5, 7) === 12 ? +aujourdhui.slice(0, 4) : +aujourdhui.slice(0, 4) - 1;
+    return { date: `${annee}-12-01`, precision: 'mois', estimee: 'fin_annee' };
+  }
+  if (publication) return { date: `${publication.slice(0, 7)}-01`, precision: 'mois', estimee: 'publication' };
+  return null;
+}
+
+export async function verifierElements(elements, { concurrents = [], lirePage = lirePageWeb, ages = {}, aujourdhui = isoJour(new Date()) } = {}) {
   const rejets = {};
   const non = (raison) => { rejets[raison] = (rejets[raison] || 0) + 1; };
   const evenements = [];
@@ -286,7 +303,12 @@ export async function verifierElements(elements, { concurrents = [], lirePage = 
     const v = await verifierSurPage({ url, extrait, societe }, lirePage);
     if (v.lue && !v.extraitTrouve) { non('extrait introuvable sur la page'); continue; }
     if (v.lue && !v.societeTrouvee) { non('entreprise absente de la page'); continue; }
-    const d = x.precision === 'inconnue' ? { date: null, precision: null } : datePrecision(x.date, x.precision);
+    let d = x.precision === 'inconnue' ? { date: null, precision: null } : datePrecision(x.date, x.precision);
+    const publication = isoJour(x.date_publication) || ages[url] || null;
+    // Sans date, ou année seule : mois estimé (jamais en contradiction avec l'année donnée par la source).
+    let est = d.date && d.precision !== 'annee' ? null : dateEstimee({ activite: x.activite, extrait, publication }, aujourdhui);
+    if (est && d.date && est.date.slice(0, 4) !== d.date.slice(0, 4)) est = null;
+    if (est) d = est;
     const source = typeSource(url, x.type_source, concurrents);
     evenements.push({
       cle: `${source}:${empreinte(k)}`,
@@ -295,8 +317,8 @@ export async function verifierElements(elements, { concurrents = [], lirePage = 
       lieu: String(x.lieu || '').trim() || null, activite: String(x.activite || '').trim() || null,
       chez_concurrent: !!(x.lieu && concurrents.some((c) => normSociete(x.lieu).includes(normSociete(c.nom)))),
       participants: Number.isInteger(x.participants) && x.participants > 0 ? x.participants : null,
-      url, extrait, date_publication: isoJour(x.date_publication) || null,
-      donnees: { trouve_par: 'recherche web (Claude)', extrait_verifie: v.lue ? true : false, page_lue: !!v.lue, ...(v.autre ? { page_differente: true } : {}) },
+      url, extrait, date_publication: publication,
+      donnees: { trouve_par: 'recherche web (Claude)', extrait_verifie: v.lue ? true : false, page_lue: !!v.lue, ...(v.autre ? { page_differente: true } : {}), ...(est ? { date_estimee: est.estimee } : {}) },
     });
   }
   return { evenements, rejets };
@@ -308,14 +330,14 @@ export async function verifierElements(elements, { concurrents = [], lirePage = 
  */
 export async function rechercher({ client, reglages, aujourdhui, concurrents, urlsConnues = [], maxReprises = 4 }) {
   const { systeme, demande } = consignes({ aujourdhui, mois: reglages.mois, concurrents, urlsConnues, extra: reglages.ia_consignes });
-  return rechercherJson({ client, systeme, demande, schema: SCHEMA, cleListe: 'evenements', maxRecherches: reglages.ia_max_recherches, effort: reglages.ia_effort, maxReprises });
+  return rechercherJson({ client, systeme, demande, schema: SCHEMA, cleListe: 'evenements', maxRecherches: reglages.ia_max_recherches, effort: reglages.ia_effort, maxReprises, aujourdhui });
 }
 
 /** Passe LinkedIn du radar : même schéma, recherche limitée à linkedin.com, ia_linkedin_recherches recherches. */
 export async function rechercherLinkedin({ client, reglages, aujourdhui, concurrents, maxReprises = 4 }) {
   const { systeme, demande } = consignesLinkedin({ aujourdhui, mois: reglages.mois, concurrents, extra: reglages.ia_consignes });
   return rechercherJson({ client, systeme, demande, schema: SCHEMA, cleListe: 'evenements', maxRecherches: reglages.ia_linkedin_recherches,
-    effort: reglages.ia_effort, maxReprises, domaines: DOMAINES_LINKEDIN });
+    effort: reglages.ia_effort, maxReprises, domaines: DOMAINES_LINKEDIN, aujourdhui });
 }
 
 /** Additionne deux résultats de rechercherJson (passe générale + passe LinkedIn) pour le coût du mois. */
@@ -352,12 +374,47 @@ export function diagnostiquer(message, d = { resultats_web: 0, recherches_vides:
   return d;
 }
 
-export async function rechercherJson({ client, systeme, demande, schema, cleListe, maxRecherches, effort, maxReprises = 4, domaines = null }) {
+/**
+ * Date de publication donnée par la recherche web pour chaque page (`page_age` : « April 30, 2025 », « 2025-04-30 »,
+ * « 3 weeks ago »…). Rend { url: 'AAAA-MM-JJ' } ; ce qui ne se lit pas est ignoré.
+ */
+export function agesDesPages(message, aujourdhui, ages = {}) {
+  for (const b of (message && message.content) || []) {
+    if (b.type !== 'web_search_tool_result' || !Array.isArray(b.content)) continue;
+    for (const r of b.content) {
+      if (!r || !r.url || ages[r.url]) continue;
+      const d = datePageAge(r.page_age, aujourdhui);
+      if (d) ages[r.url] = d;
+    }
+  }
+  return ages;
+}
+export function datePageAge(age, aujourdhui) {
+  const s = String(age || '').trim();
+  if (!s) return null;
+  let d = null;
+  const rel = s.match(/^(\d+)\s*(minute|hour|day|week|month|year)s?\s+ago$/i);
+  if (rel) {
+    const n = +rel[1], u = rel[2].toLowerCase();
+    const x = new Date(`${aujourdhui}T12:00:00Z`);
+    if (u === 'day') x.setUTCDate(x.getUTCDate() - n);
+    else if (u === 'week') x.setUTCDate(x.getUTCDate() - 7 * n);
+    else if (u === 'month') x.setUTCMonth(x.getUTCMonth() - n);
+    else if (u === 'year') x.setUTCFullYear(x.getUTCFullYear() - n);
+    d = x.toISOString().slice(0, 10);
+  } else {
+    d = isoJour(s);
+  }
+  return d && d >= '2000-01-01' && d <= aujourdhui ? d : null;
+}
+
+export async function rechercherJson({ client, systeme, demande, schema, cleListe, maxRecherches, effort, maxReprises = 4, domaines = null, aujourdhui = isoJour(new Date()) }) {
   let base = parametres({ systeme, demande, maxRecherches, effort, schema, domaines });
   let messages = [...base.messages];
   const cout = { usd: 0, recherches: 0, entree: 0, sortie: 0 };
   let container = null, message = null, requetes = 0, sansFormat = false;
   const diag = diagnostiquer(null);
+  const ages = {};
   for (let i = 0; i <= maxReprises; i++) {
     const params = { ...base, messages, ...(container ? { container } : {}) };
     try {
@@ -373,11 +430,12 @@ export async function rechercherJson({ client, systeme, demande, schema, cleList
         i--; continue;
       }
       // Panne après une ou plusieurs requêtes déjà facturées : on rend le coût engagé (il est noté dans le journal).
-      if (requetes > 0) return { cout, stop_reason: null, modele: message && message.model, requetes, sans_format: sansFormat, diagnostic: diag, elements: [], erreur: `requête ${requetes + 1} : ${String(e.message || e).slice(0, 200)}` };
+      if (requetes > 0) return { cout, stop_reason: null, modele: message && message.model, requetes, sans_format: sansFormat, diagnostic: diag, ages, elements: [], erreur: `requête ${requetes + 1} : ${String(e.message || e).slice(0, 200)}` };
       throw e;
     }
     requetes++;
     diagnostiquer(message, diag);
+    agesDesPages(message, aujourdhui, ages);
     const c = coutReponse(message);
     cout.usd += c.usd; cout.recherches += c.recherches; cout.entree += c.entree; cout.sortie += c.sortie;
     if (message.container && message.container.id) container = message.container.id;
@@ -386,7 +444,7 @@ export async function rechercherJson({ client, systeme, demande, schema, cleList
   }
   const texte = texteFinal(message);
   diag.texte_car = texte.length;
-  const res = { cout, stop_reason: message.stop_reason, modele: message.model, requetes, sans_format: sansFormat, diagnostic: diag, elements: [] };
+  const res = { cout, stop_reason: message.stop_reason, modele: message.model, requetes, sans_format: sansFormat, diagnostic: diag, ages, elements: [] };
   if (message.stop_reason === 'refusal') return { ...res, erreur: `refus du modèle${message.stop_details && message.stop_details.category ? ` (${message.stop_details.category})` : ''}` };
   if (message.stop_reason === 'pause_turn') return { ...res, erreur: 'recherche encore en pause après les reprises autorisées' };
   const json = lireJsonReponse(texte);

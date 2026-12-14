@@ -119,7 +119,9 @@ async function sourceIa({ r, store }) {
       cout_usd: Math.round(li.cout.usd * 100) / 100, cout_eur: Math.round(li.cout.usd * r.ia_taux_usd_eur * 100) / 100, elements: li.elements.length,
     };
   }
-  const { evenements, rejets } = await verifierElements([...res.elements, ...(li ? li.elements : [])], { concurrents: r.concurrents });
+  const { evenements, rejets } = await verifierElements([...res.elements, ...(li ? li.elements : [])], {
+    concurrents: r.concurrents, aujourdhui: AUJ, ages: { ...(res.ages || {}), ...((li && li.ages) || {}) },
+  });
   if (ia.linkedin) ia.linkedin.gardes = evenements.filter((e) => e.source === 'linkedin').length;
   ia.verifies = evenements.length;
   ia.rejets = rejets;

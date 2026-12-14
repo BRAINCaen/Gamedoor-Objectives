@@ -189,8 +189,17 @@ jamais (Funbooker et les sites des prestataires prennent la place). Une seconde 
 profil ou d'entreprise dont le texte reprend les publications récentes. Réglage `ia_linkedin_recherches` (10 ; 0 =
 coupée), mêmes contrôles ensuite (la page LinkedIn est rarement lisible par le robot : gardé « à confirmer » avec le
 lien). Coût compté dans `rapport.ia.cout_eur` (total), détail dans `rapport.ia.linkedin`. L'estimation prudente d'un
-passage, qui garde le plafond, passe à 5,47 € (25 + 10 recherches) ; constaté : environ 1 €. Jamais de lecture directe
-de LinkedIn (connexion, scraping) : seulement ce que la recherche web publique renvoie.
+passage, qui garde le plafond, passe à 5,47 € (25 + 10 recherches) ; constaté le 14/12 (radar #5) : 2,23 € dont
+1,13 € pour LinkedIn, 18 éléments rendus, 17 gardés. Jamais de lecture directe de LinkedIn (connexion, scraping) :
+seulement ce que la recherche web publique renvoie.
+
+**Date estimée** (14/12/2026) : les publications LinkedIn donnent rarement la date de l'évènement ; sans date, le radar
+ne peut jamais ressortir la ligne « à la même période ». Quand la source ne la donne pas (ou seulement l'année), le
+robot estime le MOIS : « fin d'année », Noël, réveillon → décembre ; sinon le mois de publication de la page (date
+donnée par le modèle, ou `page_age` des résultats de la recherche web : « April 30, 2025 », « 3 weeks ago »). Précision
+« mois », `donnees.date_estimee` = `fin_annee` ou `publication` (le CRM affiche « ≈ »). Une année donnée par la source
+n'est jamais contredite. Les lignes déjà écrites sans date restent sans date (le CRM les montre dans « À démarcher ›
+Repérés sans date précise »).
 
 **Estimation à un passage par semaine** (tarifs publics : 4 $ le million de jetons d'entrée, 20 $ en sortie, 0,20 $ en
 lecture de cache, 1,25 × l'entrée en écriture de cache, 10 $ les 1 000 recherches) :
