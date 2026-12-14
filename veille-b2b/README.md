@@ -54,16 +54,18 @@ en CI, les robots n'affichent que des **nombres** ; `--detail` (noms, textes, ex
 | France Travail | veille | offres créées sur 14 jours (une requête par jour) | un employeur avec au moins 5 offres = « recrute » (intérim et anonymes écartés) |
 | Presse (Google Actualités en RSS) | les deux | veille : 14 jours, 9 requêtes ; radar : 24 mois, termes × lieux + chaque concurrent | veille : ouverture, recrutement, nomination, événement ; radar : une entreprise nommée + une activité d'équipe |
 | Nos devis perdus (table `devis`) | radar | entreprises, statut `expired` ou `cancelled`, événement prévu sur 24 mois (et 12 mois à venir) | « demande chez nous, non conclue » ; écarté si l'entreprise est venue depuis |
-| Recherche web par Claude | radar | DÉSACTIVÉE par défaut (voir plus bas) | LinkedIn, sites d'entreprises et de concurrents, presse |
+| Recherche web par Claude | radar | ALLUMÉE depuis le 14/12/2026, plafond 25 €/mois (voir plus bas) | publications LinkedIn publiques, sites d'entreprises et de concurrents, presse |
 
 À savoir :
 
 - **Opposition à la prospection.** Environ la moitié des entreprises du BODACC (116 annonces sur 227 lors de l'essai du
   14/12/2026) se sont opposées à l'usage de leurs données pour la prospection commerciale (fiche INSEE / Annuaire). Elles sont
-  écartées par défaut (réglage `exclure_opposition_prospection`). Le passer à `false` est une décision à prendre par Allan.
-- **Google Actualités** : les conditions du flux RSS le réservent à un usage personnel et non commercial. La source est
-  donc **ÉTEINTE par défaut** depuis le 14/12/2026 (`veille.sources.presse` et `radar.sources.presse` à `false`) : un admin
-  la rallume dans les réglages s'il l'assume. Sans elle, le radar ne garde que BOAMP et nos devis perdus.
+  écartées (réglage `exclure_opposition_prospection`). C'est un droit d'opposition que la loi donne à ces entreprises pour les
+  données du répertoire SIRENE (Code de commerce) : il reste à `true`, même quand toutes les sources sont allumées.
+- **Google Actualités** : les conditions du flux RSS le réservent à un usage personnel et non commercial. Éteinte le
+  14/12/2026 au matin, puis **rallumée le même jour à la demande d'Allan** (« je veux tout activer et j'assume ») :
+  `veille.sources.presse` et `radar.sources.presse` à `true`. Un admin l'éteint dans le CRM (⚙️ Réglages du robot).
+  Sans elle, le radar ne garde que BOAMP, nos devis perdus et la recherche IA.
 - **Presse** : le flux ne donne que le titre. Sans nom dans le titre, le signal de veille reste « autre », sans entreprise,
   score plafonné à 25 ; le radar n'écrit pas de ligne. La date d'un événement trouvé par la presse est le mois de l'article
   (précision « mois », signalé dans `donnees.date_evenement_estimee`).
@@ -89,7 +91,7 @@ type ou inconnu est ignoré et signalé dans le journal (`rapport.avertissements
 {
   "actif": true,
   "departements": ["14"],
-  "sources": { "bodacc": true, "boamp": true, "france_travail": true, "presse": false },
+  "sources": { "bodacc": true, "boamp": true, "france_travail": true, "presse": true },
   "score_min": 20,
   "max_signaux": 60,
   "exclure_opposition_prospection": true,
@@ -116,6 +118,7 @@ type ou inconnu est ignoré et signalé dans le journal (`rapport.avertissements
 - `accroches` : remplace le modèle d'un type. Variables : `{societe}`, `{ville}`, `{a_ville}` (« à Caen »), `{date}`,
   `{presentation}` ; `{verbe}` (déménagement) ; `{offres}`, `{depuis}` (recrutement) ; `{objet}`, `{limite}` (marché public) ;
   `{media}`, `{titre}`, `{angle}` (presse). Une phrase dont une variable est inconnue disparaît.
+- `plafond_ia_jour`, `radar_avance_jours`, `synchro_hub_heures` : lus par le CRM seulement (même clé `veille`), ignorés par le robot.
 - `presse.lieux` : le titre doit nommer un de ces lieux (sauf fiche du CRM citée).
 - `max_signaux` / `presse.max_articles` : au plus N signaux écrits par passage (les meilleurs scores). Un même fait repris
   par plusieurs médias (même entreprise, même catégorie) ne donne qu'un signal.
@@ -126,14 +129,14 @@ type ou inconnu est ignoré et signalé dans le journal (`rapport.avertissements
 {
   "actif": true,
   "mois": 24,
-  "sources": { "presse": false, "boamp": true, "devis_perdus": true },
+  "sources": { "presse": true, "boamp": true, "devis_perdus": true },
   "presse": { "termes": ["team building", "séminaire", "sortie d'équipe", "cohésion d'équipe"], "lieux": ["Caen", "Calvados", "Normandie"] },
   "concurrents": [{ "nom": "Les Mondes d'Ailleurs", "activite": "escape game" }, { "nom": "Bowling de Caen", "activite": "bowling", "requete": "\"Bowling de Caen\"" }, "…"],
   "boamp": { "departements": ["14", "50", "61", "27", "76"], "mots_cles": ["…"], "mots_exclus": ["…"] },
   "devis_perdus": { "statuts": ["expired", "cancelled"] },
-  "ia_actif": false,
+  "ia_actif": true,
   "ia_max_recherches": 25,
-  "ia_plafond_mensuel_eur": 0,
+  "ia_plafond_mensuel_eur": 25,
   "ia_taux_usd_eur": 0.95,
   "ia_effort": "high",
   "ia_consignes": ""
@@ -143,7 +146,7 @@ type ou inconnu est ignoré et signalé dans le journal (`rapport.avertissements
 - `concurrents` : liste complète (elle remplace celle par défaut, 17 noms) ; `requete` facultative (sinon `"nom" Caen`).
 - `ia_*` : voir ci-dessous.
 
-## Recherche web par Claude (radar, désactivée par défaut)
+## Recherche web par Claude (radar, allumée depuis le 14/12/2026)
 
 Elle ne tourne que si **les trois** sont vrais : secret `ANTHROPIC_API_KEY`, `radar.ia_actif = true`,
 `radar.ia_plafond_mensuel_eur > 0`. Avant chaque passage, le robot additionne le coût IA déjà noté ce mois-ci dans
@@ -168,7 +171,9 @@ lecture de cache, 1,25 × l'entrée en écriture de cache, 10 $ les 1 000 recher
 | **Total par passage** | **≈ 1,35 $** | **≈ 5,05 $** |
 | **Par mois (4,3 passages)** | **≈ 5,50 €** | **≈ 21 €** |
 
-Un plafond mensuel de 20 à 25 € couvre le cas haut. Le coût réel des premiers passages dira où l'on se situe.
+Plafond retenu : **25 €/mois** (allumée le 14/12/2026 à la demande d'Allan). Le coût réel des premiers passages dira où
+l'on se situe. Les réglages (marche/arrêt, plafond, nombre de recherches, consignes) se changent dans le CRM :
+Assistant › Radar team building › ⚙️ Réglages du robot.
 
 ## Journal (crm_veille_runs.rapport)
 

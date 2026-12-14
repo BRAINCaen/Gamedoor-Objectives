@@ -12,12 +12,17 @@ export const DEFAUTS_VEILLE = {
   actif: true,
   departements: ['14'],                 // BODACC et France Travail
   // presse = flux RSS de Google Actualités, réservé par Google à un « usage personnel et non commercial » :
-  // éteinte par défaut, un admin la rallume (sources.presse = true) s'il l'assume.
-  sources: { bodacc: true, boamp: true, france_travail: true, presse: false },
+  // ALLUMÉE le 14/12/2026 à la demande d'Allan (« je veux tout activer et j'assume »). Un admin peut l'éteindre dans le CRM
+  // (Assistant › Veille B2B › ⚙️ Réglages du robot).
+  sources: { bodacc: true, boamp: true, france_travail: true, presse: true },
   score_min: 20,                       // un signal sous ce score n'est pas écrit
   max_signaux: 60,                      // au plus N signaux écrits par passage (les meilleurs scores)
   exclure_opposition_prospection: true, // entreprises opposées à la prospection (Annuaire des entreprises) : écartées
   presentation: PRESENTATION,           // phrase de présentation reprise dans les accroches
+  // Réglages lus par le CRM seulement (même clé `veille` de crm_reglages) : connus ici pour ne pas être signalés « inconnus ».
+  plafond_ia_jour: 30,                  // accroches sur mesure par jour (fonction /api/accroche du CRM)
+  radar_avance_jours: 120,              // le radar propose de démarcher N jours avant la même période
+  synchro_hub_heures: 2,                // le CRM relance la synchro des devis du Hub si elle a plus de N heures
   accroches: {},                        // modèles d'accroche par type (creation, reprise…) remplaçant ceux de lib/textes.mjs (variables : README)
   bodacc: {
     jours: 7,                           // annonces parues depuis N jours
@@ -87,7 +92,7 @@ export const CONCURRENTS = [
 export const DEFAUTS_RADAR = {
   actif: true,
   mois: 24,                             // profondeur : cette année et l'année dernière
-  sources: { presse: false, boamp: true, devis_perdus: true }, // presse éteinte par défaut : voir DEFAUTS_VEILLE.sources
+  sources: { presse: true, boamp: true, devis_perdus: true }, // presse allumée le 14/12/2026 : voir DEFAUTS_VEILLE.sources
   presse: {
     termes: ['team building', 'séminaire', 'sortie d\'équipe', 'cohésion d\'équipe'],
     lieux: ['Caen', 'Calvados', 'Normandie'],
@@ -103,10 +108,11 @@ export const DEFAUTS_RADAR = {
     mots_exclus: DEFAUTS_VEILLE.boamp.mots_exclus,
   },
   devis_perdus: { statuts: ['expired', 'cancelled'] },
-  // Recherche web approfondie par Claude (module IA) : DÉSACTIVÉE par défaut. Il faut AUSSI le secret ANTHROPIC_API_KEY.
-  ia_actif: false,
+  // Recherche web approfondie par Claude (module IA : publications LinkedIn publiques, sites des entreprises et des concurrents,
+  // presse) : ALLUMÉE le 14/12/2026 à la demande d'Allan, plafond 25 €/mois. Il faut AUSSI le secret ANTHROPIC_API_KEY.
+  ia_actif: true,
   ia_max_recherches: 25,                // web_search max_uses par passage
-  ia_plafond_mensuel_eur: 0,            // 0 = rien n'est lancé
+  ia_plafond_mensuel_eur: 25,           // 0 = rien n'est lancé ; un passage est estimé à 3,66 € au plus
   ia_taux_usd_eur: 0.95,                // conversion du coût (facturé en dollars) ; à ajuster par un admin
   ia_effort: 'high',                    // low | medium | high
   ia_consignes: '',                     // consignes en plus pour la recherche (cibles, secteurs…)

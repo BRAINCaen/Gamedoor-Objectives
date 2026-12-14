@@ -135,7 +135,10 @@ const SOURCES_TB = ['presse', 'boamp', 'devis_perdu', 'linkedin', 'site_entrepri
 // ------------------------------------------------------------------ module IA : décision de lancer (plafond)
 {
   const actif = { ...R, ia_actif: true, ia_plafond_mensuel_eur: 30 };
-  verif(!decisionIa(R, { cle: true, base: true, dejaDepense: 0 }).lancer && /ia_actif/.test(decisionIa(R, { cle: true, base: true, dejaDepense: 0 }).statut), 'IA : désactivée par défaut');
+  verif(R.ia_actif === true && R.ia_plafond_mensuel_eur === 25 && decisionIa(R, { cle: true, base: true, dejaDepense: 0 }).lancer, 'IA : allumée par défaut depuis le 14/12/2026, plafond 25 €/mois');
+  verif(!decisionIa(R, { cle: true, base: true, dejaDepense: 22 }).lancer, 'IA : plafond de 25 € atteint (22 € + 3,66 € estimés) -> pas lancée');
+  const coupee = { ...R, ia_actif: false };
+  verif(!decisionIa(coupee, { cle: true, base: true, dejaDepense: 0 }).lancer && /ia_actif/.test(decisionIa(coupee, { cle: true, base: true, dejaDepense: 0 }).statut), 'IA : coupée par un admin (ia_actif = false)');
   verif(/ANTHROPIC_API_KEY/.test(decisionIa(actif, { cle: false, base: true, dejaDepense: 0 }).statut), 'IA : sans clé -> non configurée');
   verif(/plafond mensuel à 0/.test(decisionIa({ ...actif, ia_plafond_mensuel_eur: 0 }, { cle: true, base: true, dejaDepense: 0 }).statut), 'IA : plafond 0 € (défaut) -> rien n\'est lancé');
   verif(/essai/.test(decisionIa(actif, { cle: true, essai: true, base: true, dejaDepense: 0 }).statut) && decisionIa(actif, { cle: true, essai: true, avecIa: true, base: true, dejaDepense: 0 }).lancer, 'IA : pas lancée en essai, sauf --avec-ia');
