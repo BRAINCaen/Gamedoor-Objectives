@@ -24,6 +24,13 @@ export function ligneDiagnostic(x) {
     + ` · ${d.blocs_outil} appels d'outil · réponse ${d.texte_car ?? 0} car. · jetons ${x.jetons_entree ?? '?'} lus / ${x.jetons_sortie ?? '?'} écrits`;
 }
 
+/** Passe LinkedIn (radar : rapport.ia.linkedin ; veille : sources.opportunites_web.linkedin), en nombres. */
+function ligneLinkedin(li, log) {
+  if (!li) return;
+  log(`  ${''.padEnd(15)} dont LinkedIn : ${li.statut} · ${li.elements ?? 0} rendus · ${li.gardes ?? 0} gardés · coût ${li.cout_eur} € (${li.recherches} recherches)`);
+  if (li.diagnostic) log(`  ${''.padEnd(15)}   ${ligneDiagnostic(li)}`);
+}
+
 /** Résumé du rapport (nombres seulement : sans risque en CI). */
 export function afficherRapport(rapport, log = console.log) {
   log('');
@@ -31,6 +38,7 @@ export function afficherRapport(rapport, log = console.log) {
   for (const [nom, s] of Object.entries(rapport.sources || {})) {
     log(ligneSource(nom, s));
     if (s.cout_eur !== undefined) log(`  ${''.padEnd(15)} coût ${s.cout_eur} € (${s.cout_usd} $, ${s.recherches} recherches) · ${ligneDiagnostic(s)}`);
+    ligneLinkedin(s.linkedin, log);
     const e = Object.entries(s.ecartes || {}).sort((a, b) => b[1] - a[1]);
     if (e.length) log(`  ${''.padEnd(15)} écartés : ${e.map(([r, n]) => `${r} (${n})`).join(' ; ')}`);
   }
@@ -38,6 +46,7 @@ export function afficherRapport(rapport, log = console.log) {
     const ia = rapport.ia;
     log(`  ${'ia'.padEnd(15)} ${ia.statut}${ia.cout_eur !== undefined ? ` · coût ${ia.cout_eur} € (${ia.cout_usd} $, ${ia.recherches} recherches)` : ''}`);
     if (ia.diagnostic) log(`  ${''.padEnd(15)} ${ligneDiagnostic(ia)}`);
+    ligneLinkedin(ia.linkedin, log);
     if (ia.rejets && Object.keys(ia.rejets).length) log(`  ${''.padEnd(15)} écartés : ${Object.entries(ia.rejets).map(([r, n]) => `${r} (${n})`).join(' ; ')}`);
   }
   for (const a of rapport.avertissements || []) log(`  ⚠ ${a}`);

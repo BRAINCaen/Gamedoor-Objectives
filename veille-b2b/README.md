@@ -183,6 +183,15 @@ gardés, un élément par entreprise citée, pages références des prestataires
 
 Coût réel de chaque passage dans le journal (`rapport.ia` : `cout_usd`, `cout_eur`, `recherches`, jetons).
 
+**Passe LinkedIn** (14/12/2026, « aucun retour de LinkedIn ») : dans la recherche ouverte, LinkedIn n'apparaît presque
+jamais (Funbooker et les sites des prestataires prennent la place). Une seconde requête, limitée à linkedin.com
+(`allowed_domains`), cherche les publications des salariés et des entreprises ; les résultats sont souvent des pages de
+profil ou d'entreprise dont le texte reprend les publications récentes. Réglage `ia_linkedin_recherches` (10 ; 0 =
+coupée), mêmes contrôles ensuite (la page LinkedIn est rarement lisible par le robot : gardé « à confirmer » avec le
+lien). Coût compté dans `rapport.ia.cout_eur` (total), détail dans `rapport.ia.linkedin`. L'estimation prudente d'un
+passage, qui garde le plafond, passe à 5,47 € (25 + 10 recherches) ; constaté : environ 1 €. Jamais de lecture directe
+de LinkedIn (connexion, scraping) : seulement ce que la recherche web publique renvoie.
+
 **Estimation à un passage par semaine** (tarifs publics : 4 $ le million de jetons d'entrée, 20 $ en sortie, 0,20 $ en
 lecture de cache, 1,25 × l'entrée en écriture de cache, 10 $ les 1 000 recherches) :
 
@@ -204,7 +213,10 @@ Demande d'Allan : chercher TOUT ce qui se passe à Caen et dans l'agglomération
 pour démarcher avant qu'on nous demande un devis, là où les autres ne regardent pas. Même module que le radar (boucle
 `rechercherJson` de `lib/radar/ia.mjs`, mêmes contrôles sur la page), consignes et schéma propres
 (`lib/sources/opportunites-web.mjs` : entreprise, catégorie, fait, ville, postes ÉCRITS sinon 0, date annoncée, URL,
-extrait mot pour mot, date de publication, type de source, idée d'offre), effort `high` (en `medium` : 5-6 éléments seulement), **25 recherches** par passage.
+extrait mot pour mot, date de publication, type de source, idée d'offre), effort `high` (en `medium` : 5-6 éléments seulement), **25 recherches** par passage, plus une passe
+LinkedIn de **8 recherches** (`opportunites_web.linkedin_recherches`, 0 = coupée ; nominations, « nous recrutons »,
+emménagements, anniversaires annoncés sur LinkedIn). Estimation prudente : 5,22 € par passage (3,66 € sans LinkedIn) ;
+le plafond du mois n'est jamais dépassé.
 
 Catégories (reprises de la routine « Prospection B2B » de Synergia, plus des pistes que les autres ne regardent pas) :
 `recrutement`, `ouverture`, `demenagement`, `nomination`, `changement` (fusion, rachat), `celebration` (anniversaire,

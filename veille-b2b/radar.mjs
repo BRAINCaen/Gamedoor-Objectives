@@ -20,7 +20,7 @@ import { construireIndex, rapprocher } from './lib/rapprochement.mjs';
 import { lireBoamp, depuisMois } from './lib/sources/boamp.mjs';
 import { lireRss, dedoublonnerArticles } from './lib/sources/presse.mjs';
 import { requetesRadar, analyserArticleRadar, analyserAttribution, analyserDevisPerdu } from './lib/radar/sources.mjs';
-import { rechercher, verifierElements, decisionIa } from './lib/radar/ia.mjs';
+import { rechercher, rechercherLinkedin, coutTotal, verifierElements, decisionIa } from './lib/radar/ia.mjs';
 import { compter, lignesRadar } from './lib/pipeline.mjs';
 import { afficherRapport, afficherLignesRadar, enCI } from './lib/affichage.mjs';
 import { isoJour, ajouterMois } from './lib/util.mjs';
@@ -96,14 +96,30 @@ async function sourceIa({ r, store }) {
   const client = new Anthropic({ timeout: 15 * 60 * 1000, maxRetries: 2 });
   const urlsConnues = await store.urlsRadar(80);
   const res = await rechercher({ client, reglages: r, aujourdhui: AUJ, concurrents: r.concurrents, urlsConnues });
+  // Passe LinkedIn (requête à part, limitée à linkedin.com) : une panne ici ne fait pas perdre la recherche générale.
+  let li = null;
+  if (Number(r.ia_linkedin_recherches) > 0) {
+    try { li = await rechercherLinkedin({ client, reglages: r, aujourdhui: AUJ, concurrents: r.concurrents }); }
+    catch (e) { li = { erreur: String(e.message || e).slice(0, 200), cout: { usd: 0, recherches: 0, entree: 0, sortie: 0 }, elements: [] }; }
+  }
+  const total = coutTotal(res, li);
   Object.assign(ia, {
     statut: res.erreur ? `erreur : ${res.erreur}` : 'ok',
     modele: res.modele, requetes: res.requetes, stop_reason: res.stop_reason, sortie_structuree: !res.sans_format, diagnostic: res.diagnostic,
-    recherches: res.cout.recherches, jetons_entree: res.cout.entree, jetons_sortie: res.cout.sortie,
-    cout_usd: Math.round(res.cout.usd * 100) / 100, cout_eur: Math.round(res.cout.usd * r.ia_taux_usd_eur * 100) / 100,
+    // Coût et recherches : TOTAL des deux passes (c'est ce total que le plafond du mois additionne).
+    recherches: total.recherches, jetons_entree: res.cout.entree, jetons_sortie: res.cout.sortie,
+    cout_usd: Math.round(total.usd * 100) / 100, cout_eur: Math.round(total.usd * r.ia_taux_usd_eur * 100) / 100,
     deja_depense_eur: dejaDepense, elements: res.elements.length,
   });
-  const { evenements, rejets } = await verifierElements(res.elements, { concurrents: r.concurrents });
+  if (li) {
+    ia.linkedin = {
+      statut: li.erreur ? `erreur : ${li.erreur}` : 'ok', requetes: li.requetes, stop_reason: li.stop_reason, diagnostic: li.diagnostic,
+      recherches: li.cout.recherches, jetons_entree: li.cout.entree, jetons_sortie: li.cout.sortie,
+      cout_usd: Math.round(li.cout.usd * 100) / 100, cout_eur: Math.round(li.cout.usd * r.ia_taux_usd_eur * 100) / 100, elements: li.elements.length,
+    };
+  }
+  const { evenements, rejets } = await verifierElements([...res.elements, ...(li ? li.elements : [])], { concurrents: r.concurrents });
+  if (ia.linkedin) ia.linkedin.gardes = evenements.filter((e) => e.source === 'linkedin').length;
   ia.verifies = evenements.length;
   ia.rejets = rejets;
   ia.extraits_non_verifiables = evenements.filter((e) => !e.donnees.extrait_verifie).length;

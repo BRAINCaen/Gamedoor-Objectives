@@ -26,7 +26,7 @@ import { lireBoamp, analyserAvisBoamp, depuisJours } from './lib/sources/boamp.m
 import { franceTravailConfigure, lireFranceTravail, regrouperOffres } from './lib/sources/france-travail.mjs';
 import { lireRss, dedoublonnerArticles, analyserArticle } from './lib/sources/presse.mjs';
 import { CATEGORIES, consignesOpportunites, decisionOpportunites, verifierOpportunites, SCHEMA_OPPORTUNITES } from './lib/sources/opportunites-web.mjs';
-import { rechercherJson } from './lib/radar/ia.mjs';
+import { rechercherJson, coutTotal, DOMAINES_LINKEDIN } from './lib/radar/ia.mjs';
 import { compter, completerFait, preparerSignal, selectionner } from './lib/pipeline.mjs';
 import { afficherRapport, afficherSignaux, enCI } from './lib/affichage.mjs';
 import { isoJour, ajouterJours } from './lib/util.mjs';
@@ -109,15 +109,34 @@ async function sourceOpportunitesWeb({ r, annuaire, store }) {
   const { systeme, demande } = consignesOpportunites({ aujourdhui: AUJ, ow, exclus: ow.noms_exclus, dejaSignales });
   const client = new Anthropic({ timeout: 15 * 60 * 1000, maxRetries: 2 });
   const res = await rechercherJson({ client, systeme, demande, schema: SCHEMA_OPPORTUNITES, cleListe: 'opportunites', maxRecherches: ow.max_recherches, effort: ow.effort });
-  // Que des nombres : le journal GitHub est public (les noms se lisent dans le CRM).
+  // Passe LinkedIn (requête à part, limitée à linkedin.com) : une panne ici ne fait pas perdre la recherche générale.
+  let li = null;
+  if (Number(ow.linkedin_recherches) > 0) {
+    const c = consignesOpportunites({ aujourdhui: AUJ, ow, exclus: ow.noms_exclus, dejaSignales, linkedin: true });
+    try {
+      li = await rechercherJson({ client, systeme: c.systeme, demande: c.demande, schema: SCHEMA_OPPORTUNITES, cleListe: 'opportunites',
+        maxRecherches: ow.linkedin_recherches, effort: ow.effort, domaines: DOMAINES_LINKEDIN });
+    } catch (e) { li = { erreur: String(e.message || e).slice(0, 200), cout: { usd: 0, recherches: 0, entree: 0, sortie: 0 }, elements: [] }; }
+  }
+  const total = coutTotal(res, li);
+  // Que des nombres : le journal GitHub est public (les noms se lisent dans le CRM). Coût = TOTAL des deux passes
+  // (c'est ce total que le plafond du mois additionne).
   const rep = {
     ...(res.erreur ? { statut: `erreur : ${res.erreur}` } : {}),
     modele: res.modele, requetes: res.requetes, stop_reason: res.stop_reason, diagnostic: res.diagnostic,
-    recherches: res.cout.recherches, jetons_entree: res.cout.entree, jetons_sortie: res.cout.sortie,
-    cout_usd: Math.round(res.cout.usd * 100) / 100, cout_eur: Math.round(res.cout.usd * ow.taux_usd_eur * 100) / 100,
-    deja_depense_eur: dejaDepense, lus: res.elements.length,
+    recherches: total.recherches, jetons_entree: res.cout.entree, jetons_sortie: res.cout.sortie,
+    cout_usd: Math.round(total.usd * 100) / 100, cout_eur: Math.round(total.usd * ow.taux_usd_eur * 100) / 100,
+    deja_depense_eur: dejaDepense, lus: res.elements.length + (li ? li.elements.length : 0),
   };
-  const { faits: bruts, rejets } = await verifierOpportunites(res.elements, { ow, aujourdhui: AUJ, concurrents: CONCURRENTS });
+  if (li) {
+    rep.linkedin = {
+      statut: li.erreur ? `erreur : ${li.erreur}` : 'ok', requetes: li.requetes, stop_reason: li.stop_reason, diagnostic: li.diagnostic,
+      recherches: li.cout.recherches, jetons_entree: li.cout.entree, jetons_sortie: li.cout.sortie,
+      cout_usd: Math.round(li.cout.usd * 100) / 100, cout_eur: Math.round(li.cout.usd * ow.taux_usd_eur * 100) / 100, elements: li.elements.length,
+    };
+  }
+  const { faits: bruts, rejets } = await verifierOpportunites([...res.elements, ...(li ? li.elements : [])], { ow, aujourdhui: AUJ, concurrents: CONCURRENTS });
+  if (rep.linkedin) rep.linkedin.gardes = bruts.filter((f) => /(^|\.)linkedin\.com$/.test((() => { try { return new URL(f.url).hostname; } catch { return ''; } })())).length;
   if (Object.keys(rejets).length) rep.ecartes = { ...rejets };
   rep.par_categorie = bruts.reduce((o, f) => ({ ...o, [f.details.categorie]: (o[f.details.categorie] || 0) + 1 }), {});
   rep.extraits_non_verifiables = bruts.filter((f) => !f.details.extrait_verifie).length;

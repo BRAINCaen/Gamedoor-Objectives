@@ -90,8 +90,41 @@ export function consignes({ aujourdhui, mois, concurrents, urlsConnues = [], ext
   return { systeme, demande };
 }
 
-/** Paramètres de la requête Messages (exportés pour les tests). */
-export function parametres({ systeme, demande, maxRecherches, effort, schema = SCHEMA }) {
+// ---------------------------------------------------------------------------------------------------------------
+// PASSE LINKEDIN (14/12/2026, « j'ai aucun retour de LinkedIn ! ») : dans une recherche ouverte, LinkedIn n'apparaît
+// presque jamais (Funbooker et les sites des prestataires prennent toute la place). Limitée à linkedin.com
+// (allowed_domains), la recherche web rend des pages de profil (/in/), d'entreprise (/company/), d'article (/pulse/) ou
+// de publication (/posts/) dont le texte reprend les publications récentes : c'est là que sont les « merci à toute
+// l'équipe pour ce séminaire ». Requête séparée (petit contexte, réglable, 0 = coupée), mêmes contrôles ensuite ; la
+// page LinkedIn est rarement lisible par le robot -> gardé « à confirmer » avec le lien.
+// ---------------------------------------------------------------------------------------------------------------
+export const DOMAINES_LINKEDIN = ['linkedin.com'];
+
+/** Règles propres aux résultats LinkedIn (communes au radar et aux opportunités de la veille). */
+export const REGLES_LINKEDIN = [
+  'La recherche est limitée à linkedin.com. Les résultats sont des pages de profil (/in/…), d\'entreprise (/company/…), d\'article (/pulse/…) ou de publication (/posts/…) ; le texte d\'un profil ou d\'une page entreprise reprend souvent ses publications récentes.',
+  '- « url » : l\'adresse exacte du résultat (profil, page entreprise, article ou publication) ; « extrait » : une phrase de son texte, recopiée telle quelle.',
+  '- « societe » : l\'organisation concernée par le fait — l\'employeur indiqué sur le profil de la personne qui publie, ou l\'entreprise de la page. Une publication d\'un prestataire qui remercie un client NOMMÉ compte pour ce client ; une publication d\'un prestataire qui ne nomme aucun client ne compte pas.',
+  '- Le profil d\'une personne n\'est jamais un élément en soi : seul compte un fait écrit dans le texte du résultat.',
+].join('\n');
+
+/** Consignes de la passe LinkedIn du radar (activités d'équipe d'entreprises du secteur). */
+export function consignesLinkedin({ aujourdhui, mois, concurrents, extra = '' }) {
+  const base = consignes({ aujourdhui, mois, concurrents, extra });
+  const depuis = new Date(`${aujourdhui}T12:00:00Z`); depuis.setUTCMonth(depuis.getUTCMonth() - mois);
+  const demande = [
+    `Nous sommes le ${aujourdhui}. Cherche sur LinkedIn les publications d'entreprises et de salariés du secteur de Caen, du Calvados et de la Normandie qui racontent une activité d'équipe entre le ${depuis.toISOString().slice(0, 10)} et aujourd'hui.`,
+    'Idées de recherches (varie-les, une piste par recherche) : « team building » Caen ; séminaire équipe Caen ; « soirée de fin d\'année » Caen ; « arbre de Noël » CSE Calvados ; « journée d\'intégration » Normandie ; « cohésion d\'équipe » Caen ; « merci à toute l\'équipe » séminaire Normandie ; escape game équipe Caen ; #teambuilding Normandie ; olympiades entreprise Calvados.',
+    `Prestataires dont les publications remercient souvent leurs clients : ${concurrents.map((c) => c.nom).join(', ')}.`,
+    extra ? `Consignes de l'équipe : ${extra}` : '',
+    'Méthode : utilise TOUTES tes recherches, chacune sur une piste différente.',
+    'Vise au moins 10 éléments, au plus 40. Réponds uniquement par l\'objet JSON demandé.',
+  ].filter(Boolean).join('\n');
+  return { systeme: `${base.systeme}\n${REGLES_LINKEDIN}`, demande };
+}
+
+/** Paramètres de la requête Messages (exportés pour les tests). `domaines` : recherche limitée à ces sites (allowed_domains). */
+export function parametres({ systeme, demande, maxRecherches, effort, schema = SCHEMA, domaines = null }) {
   return {
     model: MODELE,
     max_tokens: 32000,
@@ -106,6 +139,7 @@ export function parametres({ systeme, demande, maxRecherches, effort, schema = S
     tools: [{
       type: 'web_search_20260318', name: 'web_search', max_uses: maxRecherches,
       user_location: { type: 'approximate', city: 'Caen', region: 'Normandie', country: 'FR', timezone: 'Europe/Paris' },
+      ...(domaines && domaines.length ? { allowed_domains: domaines } : {}),
     }],
     messages: [{ role: 'user', content: demande }],
   };
@@ -150,7 +184,9 @@ export function estimationPassageEur(r) {
   // Hypothèse PRUDENTE (à recaler avec les coûts réels notés dans crm_veille_runs) : chaque recherche fait relire
   // ~30 000 jetons d'entrée (le contexte grossit à chaque tour de la boucle serveur, sans compter le cache) ; 30 000 jetons
   // de sortie (réflexion + JSON). 25 recherches : 25 x (0,01 + 0,12) + 0,60 = 3,85 $.
-  return estimationEur(r.ia_max_recherches, r.ia_taux_usd_eur);
+  // Passe LinkedIn (requête à part, ia_linkedin_recherches, 0 = coupée) : estimée de la même façon et ajoutée.
+  const li = Number(r.ia_linkedin_recherches) > 0 ? estimationEur(r.ia_linkedin_recherches, r.ia_taux_usd_eur) : 0;
+  return Math.round((estimationEur(r.ia_max_recherches, r.ia_taux_usd_eur) + li) * 100) / 100;
 }
 
 /** Estimation prudente (euros) d'un passage de recherche web : même hypothèse pour le radar et les recrutements. */
@@ -275,6 +311,20 @@ export async function rechercher({ client, reglages, aujourdhui, concurrents, ur
   return rechercherJson({ client, systeme, demande, schema: SCHEMA, cleListe: 'evenements', maxRecherches: reglages.ia_max_recherches, effort: reglages.ia_effort, maxReprises });
 }
 
+/** Passe LinkedIn du radar : même schéma, recherche limitée à linkedin.com, ia_linkedin_recherches recherches. */
+export async function rechercherLinkedin({ client, reglages, aujourdhui, concurrents, maxReprises = 4 }) {
+  const { systeme, demande } = consignesLinkedin({ aujourdhui, mois: reglages.mois, concurrents, extra: reglages.ia_consignes });
+  return rechercherJson({ client, systeme, demande, schema: SCHEMA, cleListe: 'evenements', maxRecherches: reglages.ia_linkedin_recherches,
+    effort: reglages.ia_effort, maxReprises, domaines: DOMAINES_LINKEDIN });
+}
+
+/** Additionne deux résultats de rechercherJson (passe générale + passe LinkedIn) pour le coût du mois. */
+export function coutTotal(...res) {
+  const t = { usd: 0, recherches: 0, entree: 0, sortie: 0 };
+  for (const r of res) if (r && r.cout) for (const k of Object.keys(t)) t[k] += r.cout[k] || 0;
+  return t;
+}
+
 /**
  * Boucle commune (radar, recrutements de la veille) : recherche web par Claude, réponse JSON au `schema` donné, liste lue
  * dans json[cleListe]. Rend { elements, cout, stop_reason, modele, requetes, sans_format, erreur? }.
@@ -302,8 +352,8 @@ export function diagnostiquer(message, d = { resultats_web: 0, recherches_vides:
   return d;
 }
 
-export async function rechercherJson({ client, systeme, demande, schema, cleListe, maxRecherches, effort, maxReprises = 4 }) {
-  let base = parametres({ systeme, demande, maxRecherches, effort, schema });
+export async function rechercherJson({ client, systeme, demande, schema, cleListe, maxRecherches, effort, maxReprises = 4, domaines = null }) {
+  let base = parametres({ systeme, demande, maxRecherches, effort, schema, domaines });
   let messages = [...base.messages];
   const cout = { usd: 0, recherches: 0, entree: 0, sortie: 0 };
   let container = null, message = null, requetes = 0, sansFormat = false;

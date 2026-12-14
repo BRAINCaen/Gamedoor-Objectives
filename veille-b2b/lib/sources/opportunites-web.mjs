@@ -13,7 +13,7 @@
 // extrait_verifie = false et « ouvrir le lien pour confirmer »).
 import { normSociete, motsMaj, isoJour, joursEntre, ajouterJours } from '../util.mjs';
 import { estNous, estConcurrent } from '../radar/commun.mjs';
-import { estimationEur, verifierSurPage, lirePageWeb } from '../radar/ia.mjs';
+import { estimationEur, verifierSurPage, lirePageWeb, REGLES_LINKEDIN } from '../radar/ia.mjs';
 
 /**
  * Catégories (reprises de la routine « Prospection B2B ») : type du signal, ce qu'on cherche, angle de l'accroche,
@@ -139,7 +139,7 @@ export function saison(iso) {
   return 'juin-août : fêtes d\'été, journées du personnel, séminaires de rentrée à préparer';
 }
 
-export function consignesOpportunites({ aujourdhui, ow, exclus = [], dejaSignales = [] }) {
+export function consignesOpportunites({ aujourdhui, ow, exclus = [], dejaSignales = [], linkedin = false }) {
   const actives = categoriesActives(ow);
   const systeme = [
     'Tu fais de la veille commerciale pour GAMEDOOR·41, à Mondeville, aux portes de Caen (Calvados, Normandie) : escape games (5 salles jouables en même temps, game masters comédiens), quiz sur un vrai plateau télé et team buildings, pour les entreprises, les CSE, les collectivités, les associations et les écoles.',
@@ -159,15 +159,18 @@ export function consignesOpportunites({ aujourdhui, ow, exclus = [], dejaSignale
     '- Une même page peut donner plusieurs éléments (article « ces entreprises qui recrutent à Caen », palmarès de trophées, rubrique nominations, agenda, liste de lauréats) : un élément par entreprise ou organisation citée, chacun avec SA phrase en extrait.',
     '- Il manque la date, la ville ou le nombre ? Garde l\'élément si la page nomme bien l\'organisation et le fait ; laisse vides les champs que la page ne donne pas.',
     '- Une liste courte n\'est acceptable qu\'après avoir réellement utilisé toutes tes recherches ; une liste vide, seulement si aucune page ne parle de la zone.',
+    ...(linkedin ? [REGLES_LINKEDIN] : []),
   ].join('\n');
   const depuis = ajouterJours(aujourdhui, -ow.jours);
-  const vise = Math.min(20, ow.max_opportunites);
+  const vise = Math.min(linkedin ? 10 : 20, ow.max_opportunites);
   const demande = [
     `Nous sommes le ${aujourdhui}. Cherche ce qui a été publié depuis le ${depuis}, et les événements à venir.`,
     `Zone, dans cet ordre : ${ow.zone.join(', ')} ; puis le reste du Calvados ; la Normandie seulement pour les gros comptes ayant un site dans la zone.`,
     'Ce qu\'on cherche (catégorie : définition) :',
     ...actives.map((c) => `- ${c} : ${CATEGORIES[c].cherche}${c === 'recrutement' ? ` — au moins ${ow.min_postes} postes, ou un plan de recrutement annoncé` : ''}.`),
-    'Où chercher : presse économique et locale (Le Journal des entreprises Normandie, Normandinamik, Ouest-France Calvados, Actu.fr / Liberté Caen, Tendance Ouest, ici Normandie, Paris-Normandie, Les Échos), publications LinkedIn publiques d\'entreprises et de dirigeants, sites et pages actualités des entreprises, offres d\'emploi publiques (France Travail, Indeed, HelloWork, Welcome to the Jungle, LinkedIn Jobs), sites des collectivités et des marchés publics (Caen la Mer, Ville de Caen, Département du Calvados, Région Normandie, CHU de Caen, Université de Caen, marches-publics.gouv.fr, centraledesmarches.com), agenda de la CCI Caen Normandie et des clubs d\'entreprises, pages publiques des CSE et des associations.',
+    linkedin
+      ? 'Où chercher : UNIQUEMENT LinkedIn (recherche limitée à linkedin.com). Idées de recherches, une piste par recherche : « heureux d\'annoncer » nouveau poste Caen ; « nous recrutons » Caen ; « nouveaux locaux » ou « nous emménageons » Caen ; inauguration Caen ; « fête ses 10 ans » ou anniversaire entreprise Calvados ; trophée ou lauréat Calvados ; salon ou congrès Caen ; CSE Caen ; « marque employeur » Normandie ; séminaire annoncé Caen.'
+      : 'Où chercher : presse économique et locale (Le Journal des entreprises Normandie, Normandinamik, Ouest-France Calvados, Actu.fr / Liberté Caen, Tendance Ouest, ici Normandie, Paris-Normandie, Les Échos), publications LinkedIn publiques d\'entreprises et de dirigeants, sites et pages actualités des entreprises, offres d\'emploi publiques (France Travail, Indeed, HelloWork, Welcome to the Jungle, LinkedIn Jobs), sites des collectivités et des marchés publics (Caen la Mer, Ville de Caen, Département du Calvados, Région Normandie, CHU de Caen, Université de Caen, marches-publics.gouv.fr, centraledesmarches.com), agenda de la CCI Caen Normandie et des clubs d\'entreprises, pages publiques des CSE et des associations.',
     `Saison commerciale en cours : ${saison(aujourdhui)}.`,
     exclus.length ? `Recrutement, employeurs à ignorer (intérim, cabinets, service public de l'emploi) : ${exclus.join(', ')}.` : '',
     dejaSignales.length ? `Déjà signalés ce mois-ci (entreprise — catégorie), ne renvoie pas le même fait : ${dejaSignales.slice(0, 120).join(' ; ')}.` : '',
@@ -180,7 +183,9 @@ export function consignesOpportunites({ aujourdhui, ow, exclus = [], dejaSignale
 }
 
 /** Estimation prudente d'un passage (euros), pour le plafond. */
-export const estimationOpportunitesEur = (ow) => estimationEur(ow.max_recherches, ow.taux_usd_eur);
+// Passe LinkedIn (linkedin_recherches, 0 = coupée) : requête à part, estimée de la même façon et ajoutée.
+export const estimationOpportunitesEur = (ow) => Math.round((estimationEur(ow.max_recherches, ow.taux_usd_eur)
+  + (Number(ow.linkedin_recherches) > 0 ? estimationEur(ow.linkedin_recherches, ow.taux_usd_eur) : 0)) * 100) / 100;
 
 /**
  * La recherche est-elle lancée ? Rend { lancer, statut }. Conditions, dans l'ordre : secret ANTHROPIC_API_KEY, plafond > 0,

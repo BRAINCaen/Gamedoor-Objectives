@@ -10,9 +10,9 @@ import { construireIndex, rapprocher } from '../lib/rapprochement.mjs';
 import { detecterActivite, detecterConcurrent, estNous, datePrecision, ligneRadar } from '../lib/radar/commun.mjs';
 import { requetesRadar, analyserArticleRadar, analyserAttribution, analyserDevisPerdu, activiteDesProduits } from '../lib/radar/sources.mjs';
 import { MODELE, SCHEMA, parametres, consignes, coutReponse, texteFinal, lireJsonReponse, verifierSurPage, verifierElements, rechercher,
-  typeSource, decisionIa, estimationPassageEur } from '../lib/radar/ia.mjs';
+  typeSource, decisionIa, estimationPassageEur, rechercherLinkedin, consignesLinkedin, coutTotal, DOMAINES_LINKEDIN } from '../lib/radar/ia.mjs';
 import { lignesRadar } from '../lib/pipeline.mjs';
-import { afficherLignesRadar } from '../lib/affichage.mjs';
+import { afficherLignesRadar, afficherRapport } from '../lib/affichage.mjs';
 
 let ok = 0, ko = 0;
 const verif = (c, t) => { if (c) { ok++; console.log('✓', t); } else { ko++; console.log('✗', t); } };
@@ -131,7 +131,8 @@ const SOURCES_TB = ['presse', 'boamp', 'devis_perdu', 'linkedin', 'site_entrepri
     { type: 'text', text: '{"evenements":' }, { type: 'text', text: '[]}' }] };
   verif(texteFinal(msg) === '{"evenements":[]}', 'IA : texte final = blocs texte après le dernier résultat de recherche');
   verif(lireJsonReponse('Voici : {"evenements": []} fin').evenements.length === 0 && lireJsonReponse('pas de json') === null, 'IA : JSON lu (même entouré de texte), sinon rien');
-  verif(estimationPassageEur(R) === 3.66, `IA : estimation prudente d'un passage à 25 recherches -> ${estimationPassageEur(R)} €`);
+  verif(estimationPassageEur({ ...R, ia_linkedin_recherches: 0 }) === 3.66, `IA : estimation prudente d'un passage à 25 recherches -> ${estimationPassageEur({ ...R, ia_linkedin_recherches: 0 })} €`);
+  verif(R.ia_linkedin_recherches === 10 && estimationPassageEur(R) === 5.47, `IA : avec la passe LinkedIn (10 recherches en plus) -> ${estimationPassageEur(R)} €`);
 }
 
 // ------------------------------------------------------------------ module IA : décision de lancer (plafond)
@@ -145,7 +146,9 @@ const SOURCES_TB = ['presse', 'boamp', 'devis_perdu', 'linkedin', 'site_entrepri
   verif(/plafond mensuel à 0/.test(decisionIa({ ...actif, ia_plafond_mensuel_eur: 0 }, { cle: true, base: true, dejaDepense: 0 }).statut), 'IA : plafond 0 € (défaut) -> rien n\'est lancé');
   verif(/essai/.test(decisionIa(actif, { cle: true, essai: true, base: true, dejaDepense: 0 }).statut) && decisionIa(actif, { cle: true, essai: true, avecIa: true, base: true, dejaDepense: 0 }).lancer, 'IA : pas lancée en essai, sauf --avec-ia');
   verif(!decisionIa(actif, { cle: true, base: false, dejaDepense: null }).lancer, 'IA : sans base, coût du mois invérifiable -> pas lancée');
-  verif(decisionIa(actif, { cle: true, base: true, dejaDepense: 26 }).lancer && !decisionIa(actif, { cle: true, base: true, dejaDepense: 27 }).lancer, 'IA : plafond respecté en comptant un passage au plus cher estimé');
+  const actif0 = { ...actif, ia_linkedin_recherches: 0 };
+  verif(decisionIa(actif0, { cle: true, base: true, dejaDepense: 26 }).lancer && !decisionIa(actif0, { cle: true, base: true, dejaDepense: 27 }).lancer, 'IA : plafond respecté en comptant un passage au plus cher estimé');
+  verif(decisionIa(actif, { cle: true, base: true, dejaDepense: 24.53 }).lancer && !decisionIa(actif, { cle: true, base: true, dejaDepense: 24.54 }).lancer, 'IA : avec LinkedIn, le plafond compte aussi la passe LinkedIn');
 }
 
 // ------------------------------------------------------------------ module IA : vérification des éléments sur la page
@@ -237,6 +240,29 @@ const SOURCES_TB = ['presse', 'boamp', 'devis_perdu', 'linkedin', 'site_entrepri
   verif(r5.erreur && /pause/.test(r5.erreur) && f5.appels.length === 3, 'IA simulée : reprises bornées');
   const f6 = faux([reponse({ stop_reason: 'max_tokens', content: [{ type: 'text', text: '{"evenements":[{"societe":' }], usage: { input_tokens: 10, output_tokens: 32000 } })]);
   verif(/illisible/.test((await rechercher({ client: f6.client, reglages, aujourdhui: '2026-12-14', concurrents: C })).erreur), 'IA simulée : réponse coupée -> illisible, aucune ligne');
+
+  // Passe LinkedIn : requête à part, recherche limitée à linkedin.com, nombre de recherches réglable.
+  const fl = faux([fin]);
+  const rl = await rechercherLinkedin({ client: fl.client, reglages: { ...reglages, ia_linkedin_recherches: 10 }, aujourdhui: '2026-12-14', concurrents: C });
+  const outil = fl.appels[0].tools[0];
+  verif(JSON.stringify(outil.allowed_domains) === JSON.stringify(['linkedin.com']) && outil.max_uses === 10 && !('blocked_domains' in outil) && rl.elements.length === 1,
+    'IA LinkedIn : allowed_domains = linkedin.com, 10 recherches, résultat lu');
+  verif(/limitée à linkedin\.com/.test(fl.appels[0].system) && /client NOMMÉ/.test(fl.appels[0].system) && /« team building » Caen/.test(fl.appels[0].messages[0].content),
+    'IA LinkedIn : consignes propres (résultats de profil ou d\'entreprise, employeur, client nommé, idées de recherches)');
+  verif(!('allowed_domains' in f1.appels[0].tools[0]) && !('allowed_domains' in parametres({ systeme: 's', demande: 'd', maxRecherches: 5, effort: 'high' }).tools[0]),
+    'IA : la recherche générale n\'est pas limitée à un domaine');
+  const tot = coutTotal({ cout: { usd: 1, recherches: 25, entree: 10, sortie: 2 } }, { cout: { usd: 0.4, recherches: 10, entree: 5, sortie: 1 } }, null);
+  verif(proche(tot.usd, 1.4) && tot.recherches === 35 && DOMAINES_LINKEDIN.length === 1, 'IA : coût total des deux passes (c\'est lui que compte le plafond)');
+  const cl = consignesLinkedin({ aujourdhui: '2026-12-14', mois: 24, concurrents: C, extra: 'Priorité aux industriels.' });
+  verif(cl.demande.includes('2024-12-14') && cl.demande.includes('Bowling de Caen') && cl.demande.includes('Priorité aux industriels.') && /mot pour mot/.test(cl.systeme),
+    'IA LinkedIn : période, concurrents, consignes de l\'équipe, garde-fous communs');
+  const lignes = [];
+  afficherRapport({ robot: 'radar', date: '2026-12-14', sources: {}, ia: { statut: 'ok', cout_eur: 1.2, cout_usd: 1.26, recherches: 35,
+    linkedin: { statut: 'ok', elements: 7, gardes: 5, cout_eur: 0.35, recherches: 10, diagnostic: { resultats_web: 90, recherches_vides: 0, erreurs_recherche: {}, blocs_outil: 12, requetes_web: ['secret'] } } } },
+    (x) => lignes.push(x));
+  const txt = lignes.join('\n');
+  verif(/dont LinkedIn : ok · 7 rendus · 5 gardés · coût 0\.35 € \(10 recherches\)/.test(txt) && /90 résultats web/.test(txt) && !txt.includes('secret'),
+    'journal : ligne LinkedIn en nombres (jamais les recherches tapées)');
 }
 
 // ------------------------------------------------------------------ module IA : requête réelle du SDK (faux fetch, flux SSE simulé)

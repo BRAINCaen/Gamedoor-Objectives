@@ -27,9 +27,11 @@ const TOUTES = Object.keys(CATEGORIES);
   verif(['qvct', 'congres', 'ecole', 'partenaire', 'concurrence'].every((c) => TOUTES.includes(c)), 'catégories : pistes que les autres ne regardent pas (QVCT, congrès, écoles, partenaires, concurrent qui ferme)');
   verif(OW.zone[0] === 'Caen' && OW.zone[1] === 'Mondeville' && OW.zone.includes('Hérouville-Saint-Clair') && OW.zone.length >= 30, 'réglages : zone = Caen la Mer, Caen et Mondeville d\'abord');
   verif(OW.noms_exclus.join() === NOMS_INTERIM.join(), 'réglages : mêmes agences d\'intérim écartées que France Travail');
+  const sansLi = estimationOpportunitesEur({ ...OW, linkedin_recherches: 0 });
+  verif(sansLi === 3.66, `budget : sans LinkedIn, un passage estimé à 3,66 € au plus (${sansLi})`);
+  verif(5 * sansLi <= OW.plafond_mensuel_eur, 'budget : sans LinkedIn, un mois à 5 lundis tient sous le plafond de 20 €');
   const est = estimationOpportunitesEur(OW);
-  verif(est === 3.66, `budget : un passage estimé à 3,66 € au plus (${est})`);
-  verif(5 * est <= OW.plafond_mensuel_eur, 'budget : un mois à 5 lundis tient sous le plafond de 20 €');
+  verif(OW.linkedin_recherches === 8 && est === 5.22, `budget : avec la passe LinkedIn (8 recherches), un passage estimé à 5,22 € au plus (${est})`);
   const f = fusionnerReglages(DEFAUTS_VEILLE, { opportunites_web: { frequence: 'lundi_jeudi', categories: { cse: false }, zone: ['Caen', 'Ifs'] } });
   const fo = f.reglages.opportunites_web;
   verif(fo.frequence === 'lundi_jeudi' && fo.max_recherches === 25 && fo.categories.cse === false && fo.categories.agenda === true && fo.zone.join() === 'Caen,Ifs' && !f.avertissements.length,
@@ -51,8 +53,11 @@ const TOUTES = Object.keys(CATEGORIES);
   verif(decisionOpportunites({ ...OW, frequence: 'lundi_jeudi' }, { ...base, aujourdhui: '2026-12-17' }).lancer, 'décision : lundi et jeudi -> le jeudi aussi');
   verif(!decisionOpportunites(OW, { ...base, essai: true }).lancer && decisionOpportunites(OW, { ...base, essai: true, avecIa: true }).lancer, 'décision : un essai ne paie rien sauf --avec-ia');
   verif(!decisionOpportunites(OW, { ...base, base: false, dejaDepense: null }).lancer, 'décision : sans la base, pas de lancement (coût du mois invérifiable)');
-  verif(decisionOpportunites(OW, { ...base, dejaDepense: 16.34 }).lancer, 'décision : 16,34 € déjà dépensés + 3,66 € = 20 € -> lancée');
-  const plein = decisionOpportunites(OW, { ...base, dejaDepense: 16.35 });
+  const OW0 = { ...OW, linkedin_recherches: 0 };
+  verif(decisionOpportunites(OW0, { ...base, dejaDepense: 16.34 }).lancer, 'décision : 16,34 € déjà dépensés + 3,66 € = 20 € -> lancée');
+  verif(decisionOpportunites(OW, { ...base, dejaDepense: 14.78 }).lancer && !decisionOpportunites(OW, { ...base, dejaDepense: 14.79 }).lancer,
+    'décision : avec LinkedIn, 14,78 € + 5,22 € = 20 € -> lancée ; un centime de plus -> non (le plafond n\'est jamais dépassé)');
+  const plein = decisionOpportunites(OW0, { ...base, dejaDepense: 16.35 });
   verif(!plein.lancer && /plafond mensuel \(20 €\)/.test(plein.statut), 'décision : plafond atteint -> non lancée');
 }
 
@@ -70,6 +75,11 @@ const TOUTES = Object.keys(CATEGORIES);
   verif(/VOLUME/.test(systeme) && /un élément par entreprise ou organisation citée/.test(systeme) && !/Si tu ne trouves rien de fiable/.test(systeme)
     && demande.includes(`Vise au moins 20 éléments, au plus ${OW.max_opportunites}`) && /TOUTES tes recherches/.test(demande)
     && consignesOpportunites({ aujourdhui: AUJ, ow: { ...OW, max_opportunites: 8 } }).demande.includes('Vise au moins 8 éléments, au plus 8'), 'consignes : volume demandé (petits faits, plusieurs par page, toutes les recherches, objectif réglable)');
+  const cli = consignesOpportunites({ aujourdhui: AUJ, ow: OW, exclus: OW.noms_exclus, dejaSignales: ['Entreprise Déjà Vue — recrutement'], linkedin: true });
+  verif(/limitée à linkedin\.com/.test(cli.systeme) && /client NOMMÉ/.test(cli.systeme) && cli.demande.includes('UNIQUEMENT LinkedIn') && cli.demande.includes('« nous recrutons » Caen')
+    && !cli.demande.includes('Journal des entreprises') && cli.demande.includes('Vise au moins 10 éléments') && cli.demande.includes('Entreprise Déjà Vue — recrutement'),
+    'consignes LinkedIn : règles propres (url du résultat, employeur, client nommé), recherches LinkedIn seulement, déjà signalés gardés');
+  verif(!/limitée à linkedin\.com/.test(systeme), 'consignes : la passe générale n\'est pas limitée à LinkedIn');
   verif(/idée d'offre sur mesure/.test(demande) && consignesOpportunites({ aujourdhui: AUJ, ow: { ...OW, idees: false } }).demande.includes('Laisse « idee » vide.'), 'consignes : idées d\'offre, coupables par un admin');
   const p = parametres({ systeme, demande, maxRecherches: OW.max_recherches, effort: OW.effort, schema: SCHEMA_OPPORTUNITES });
   verif(p.output_config.format.schema === SCHEMA_OPPORTUNITES && p.output_config.effort === 'high' && p.tools[0].type === 'web_search_20260318' && p.tools[0].max_uses === 25 && p.model === 'claude-opus-5-5',
